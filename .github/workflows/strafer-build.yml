@@ -27,8 +27,8 @@ jobs:
           java-version: |
             8
             17
-            21
             25
+            21
       - name: Build 1.21.11
         run: |
           set -o pipefail
