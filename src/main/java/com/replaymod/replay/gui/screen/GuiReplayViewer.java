@@ -224,6 +224,20 @@ public class GuiReplayViewer extends GuiScreen {
     public final GuiPanel buttonPanel = new GuiPanel(this).setLayout(new VerticalLayout().setSpacing(5))
             .addElements(null, upperButtonPanel, lowerButtonPanel);
 
+    /** Red glass look behind the replay list and buttons. */
+    @Override
+    public void draw(GuiRenderer renderer, ReadableDimension size, RenderInfo renderInfo) {
+        if (renderInfo.layer == 0) {
+            int width = size.getWidth();
+            int height = size.getHeight();
+            renderer.drawRect(0, 0, width, height, 0x77140608, 0x77140608, 0xaa2b090e, 0xaa2b090e);
+            renderer.drawRect(0, 0, width, 28, 0x55e11d48, 0x55e11d48, 0x222b090e, 0x222b090e);
+            renderer.drawRect(0, 28, width, 1, 0xffe11d48, 0xffe11d48, 0xffe11d48, 0xffe11d48);
+            renderer.drawRect(0, height - 62, width, 1, 0xffe11d48, 0xffe11d48, 0xffe11d48, 0xffe11d48);
+        }
+        super.draw(renderer, size, renderInfo);
+    }
+
     public GuiReplayViewer(ReplayModReplay mod) {
         this.mod = mod;
 

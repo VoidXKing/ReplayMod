@@ -14,7 +14,7 @@ import static de.johni0702.minecraft.gui.versions.MCVer.setClipboardString;
 
 public class GuiNoFfmpeg extends GuiScreen {
 
-    private static final String LINK = "https://www.replaymod.com/docs/#installing-ffmpeg";
+    private static final String LINK = "https://ffmpeg.org/download.html";
 
     private final GuiLabel message = new GuiLabel()
             .setI18nText("replaymod.gui.rendering.error.message");

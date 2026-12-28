@@ -2,22 +2,17 @@
   "schemaVersion": 1,
   "id": "replaymod",
   "version": "${version}",
-
   "name": "Strafer REC",
-  "description": "Strafer REC by VoidX. A modified version of Replay Mod by CrushedPixel and johni0702: record, replay and share your Minecraft experience.",
+  "description": "Record, replay and render your Minecraft moments. Developed by VoidX. Based on Replay Mod by CrushedPixel and johni0702 (GPL-3.0-or-later).",
   "authors": [
-    "VoidX",
-    "CrushedPixel",
-    "johni0702"
+    "VoidX"
   ],
   "contact": {
-    "homepage": "https://replaymod.com/",
+    "homepage": "https://github.com/VoidXKing/ReplayMod",
     "sources": "https://github.com/VoidXKing/ReplayMod"
   },
-
   "license": "GPL-3.0-or-later",
   "icon": "assets/replaymod/favicon_logo.png",
-
   "environment": "client",
   "entrypoints": {
     "client": [
@@ -41,22 +36,23 @@
     "mixins.jgui.json",
     "mixins.nonmmlauncher.replaymod.json"
   ],
-
   "depends": {
     "fabricloader": ">=0.7.0",
     "fabric-networking-v0": "*",
     "fabric-key-binding-api-v1": "*",
     "fabric-resource-loader-v0": "*"
   },
-
   "conflicts": {
     "iris": "<1.1.3"
   },
-
   "custom": {
     "mm:early_risers": [
       "com.replaymod.core.ReplayModMMLauncher"
     ],
     "modmenu:clientsideOnly": true
-  }
+  },
+  "contributors": [
+    "CrushedPixel",
+    "johni0702"
+  ]
 }
