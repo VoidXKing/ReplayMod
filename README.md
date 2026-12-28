@@ -1,3 +1,10 @@
+# Strafer REC
+
+Modified version of [Replay Mod](https://github.com/ReplayMod/ReplayMod) by CrushedPixel and johni0702,
+changed by VoidX (from December 2026). Licensed GPL-3.0-or-later, see LICENSE.md.
+
+---
+
 # ReplayMod
 A Minecraft mod to record game sessions and replay them afterwards from any perspective.
 

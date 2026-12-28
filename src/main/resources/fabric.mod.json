@@ -3,15 +3,16 @@
   "id": "replaymod",
   "version": "${version}",
 
-  "name": "Replay Mod",
-  "description": "A Mod which allows you to record, replay and share your Minecraft experience.",
+  "name": "Strafer REC",
+  "description": "Strafer REC by VoidX. A modified version of Replay Mod by CrushedPixel and johni0702: record, replay and share your Minecraft experience.",
   "authors": [
+    "VoidX",
     "CrushedPixel",
     "johni0702"
   ],
   "contact": {
     "homepage": "https://replaymod.com/",
-    "sources": "https://github.com/ReplayMod/ReplayMod"
+    "sources": "https://github.com/VoidXKing/ReplayMod"
   },
 
   "license": "GPL-3.0-or-later",
