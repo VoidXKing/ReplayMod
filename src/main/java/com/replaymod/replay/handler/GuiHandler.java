@@ -263,7 +263,8 @@ public class GuiHandler extends EventRegistrations {
     //#if MC>=11604
     private void properInjectIntoMainMenu(Screen screen) {
         List<AbstractButtonWidget> buttonList = Screens.getButtons(screen);
-        MainMenuButtonPosition buttonPosition = MainMenuButtonPosition.valueOf(mod.getCore().getSettingsRegistry().get(Setting.MAIN_MENU_BUTTON));
+        MainMenuButtonPosition setting = MainMenuButtonPosition.valueOf(mod.getCore().getSettingsRegistry().get(Setting.MAIN_MENU_BUTTON));
+        MainMenuButtonPosition buttonPosition = setting == MainMenuButtonPosition.DEFAULT ? MainMenuButtonPosition.BIG : setting;
 
         // Workaround for FancyMenu v2 initializing the screen twice, likely fixed in v3
         if (isFancyMenu2Installed()) {
@@ -530,7 +531,17 @@ public class GuiHandler extends EventRegistrations {
 
         if (guiScreen instanceof TitleScreen) {
             if (button.id == BUTTON_REPLAY_VIEWER) {
-                new GuiReplayViewer(mod).display();
+                java.nio.file.Path seen = mod.getCore().getMinecraft().runDirectory.toPath().resolve("strafer_rec_guide_seen");
+                if (java.nio.file.Files.exists(seen)) {
+                    new GuiReplayViewer(mod).display();
+                } else {
+                    try {
+                        java.nio.file.Files.createFile(seen);
+                    } catch (IOException e) {
+                        LOGGER.warn("Could not remember that the guide was shown", e);
+                    }
+                    new com.replaymod.replay.gui.screen.GuiStraferGuide(mod).display();
+                }
             }
         }
 

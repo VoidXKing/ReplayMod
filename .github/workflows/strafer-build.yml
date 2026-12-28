@@ -21,6 +21,7 @@ jobs:
           # The fork has no ReplayStudio repo of its own, so use the original one.
           git config submodule.ReplayStudio.url https://github.com/ReplayMod/ReplayStudio
           git submodule update --recursive
+          python3 strafer/patch_jgui.py
       - uses: actions/setup-java@v4
         with:
           distribution: zulu

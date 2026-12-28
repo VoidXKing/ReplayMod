@@ -433,6 +433,10 @@ public class ReplayHandler {
         //#endif
     }
 
+    public int getRecorderId() {
+        return fullReplaySender.getRecorderId();
+    }
+
     public GuiReplayOverlay getOverlay() {
         return overlay;
     }

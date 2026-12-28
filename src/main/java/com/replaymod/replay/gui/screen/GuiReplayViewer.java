@@ -206,6 +206,11 @@ public class GuiReplayViewer extends GuiScreen {
             .setTooltip(new GuiTooltip().setI18nText("replaymod.gui.settings"))
             .onClick(() -> new GuiReplaySettings(toMinecraft(), getMod().getCore().getSettingsRegistry()).display());
 
+    public final GuiButton guideButton = new GuiButton(this)
+            .setSize(80, 20)
+            .setLabel("How to Use")
+            .onClick(() -> new GuiStraferGuide(getMod()).display());
+
     public final GuiButton cancelButton = new GuiButton().onClick(new Runnable() {
         @Override
         public void run() {
@@ -258,6 +263,7 @@ public class GuiReplayViewer extends GuiScreen {
                 size(list, width, y(buttonPanel) - 10 - y(list));
 
                 pos(settingsButton, width - width(settingsButton) - 5, 5);
+                pos(guideButton, 5, 5);
             }
         });
 

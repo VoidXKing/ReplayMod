@@ -137,7 +137,8 @@ public class LangResourcePack extends AbstractFileResourcePack
 
     private String convertValue(String value) {
         // Strafer REC branding for all translated texts
-        return value.replace("ReplayMod", "Strafer REC").replace("Replay Mod", "Strafer REC");
+        return value.replace("Replay Viewer", "Video Viewer").replace("Replay Editor", "Video Studio")
+                .replace("ReplayMod", "Strafer REC").replace("Replay Mod", "Strafer REC");
     }
 
     //#if MC>=11903

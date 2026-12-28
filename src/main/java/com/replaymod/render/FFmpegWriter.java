@@ -54,7 +54,7 @@ public class FFmpegWriter implements FrameConsumer<BitmapFrame> {
                     .replace("%FPS%", String.valueOf(settings.getFramesPerSecond()))
                     .replace("%FILENAME%", fileName)
                     .replace("%BITRATE%", String.valueOf(settings.getBitRate()))
-                    .replace("%FILTERS%", settings.getVideoFilters());
+                    .replace("%FILTERS%", videoFilters());
 
         String executable = settings.getExportCommandOrDefault();
         LOGGER.info("Starting {} with args: {}", executable, commandArgs);
@@ -76,6 +76,19 @@ public class FFmpegWriter implements FrameConsumer<BitmapFrame> {
         new StreamPipe(process.getErrorStream(), exportLogOut).start();
         outputStream = process.getOutputStream();
         channel = Channels.newChannel(outputStream);
+    }
+
+    private String videoFilters() {
+        String filters = settings.getVideoFilters();
+        // Presets with their own filter graph (for example GIF) are left unchanged.
+        String args = settings.getExportArguments();
+        boolean ownFilters = args.contains("filter") || args.contains("-vf");
+        if (ownFilters || !com.replaymod.core.ReplayMod.instance.getSettingsRegistry().get(Setting.MOTION_BLUR)) {
+            return filters;
+        }
+        return filters.isEmpty()
+                ? "-filter:v tmix=frames=3 "
+                : filters.replace("-filter:v ", "-filter:v tmix=frames=3,");
     }
 
     @Override

@@ -319,6 +319,11 @@ public class FullReplaySender extends ChannelInboundHandlerAdapter implements Re
      */
     protected int actualID = -1;
 
+    /** Entity id of the player who made this recording, or -1 while unknown. */
+    public int getRecorderId() {
+        return actualID;
+    }
+
     /**
      * Whether to allow (process) the next player movement packet.
      *

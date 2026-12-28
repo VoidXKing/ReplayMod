@@ -152,6 +152,7 @@ public class ReplayModReplay implements Module {
         });
 
         new GuiHandler(this).register();
+        new PlayerViewLock(this).register();
     }
 
     public void startReplay(File file) throws IOException {

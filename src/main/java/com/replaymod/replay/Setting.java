@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 
 public final class Setting<T> extends SettingsRegistry.SettingKeys<T> {
+    public static final SettingsRegistry.SettingKey<Boolean> LOCK_PLAYER_VIEW =
+            new SettingsRegistry.SettingKeys<>("replay", "lockPlayerView", "Lock to player view", true);
     public static final Setting<Boolean> SHOW_CHAT = make("showChat", "showchat", true);
     public static final Setting<Boolean> SHOW_SERVER_IPS = new Setting<>("showServerIPs", true);
     public static final SettingsRegistry.MultipleChoiceSettingKeys<String> CAMERA =
