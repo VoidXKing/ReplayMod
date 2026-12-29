@@ -93,28 +93,31 @@ public final class ViewerScreen extends BaseScreen {
 
         for (int i = 0; i < rows && page * rows + i < shown.size(); i++) {
             Library.Clip c = shown.get(page * rows + i);
-            int y = 36 + i * ROW + 10;
-            int x = width - 182;
+            // Narrow windows put the buttons under the name.
+            boolean narrow = width < 560;
+            int y = 36 + i * ROW + (narrow ? 22 : 10);
+            int x = narrow ? 174 : width - 182;
+            int h = narrow ? 13 : 18;
             if (c.trashed) {
-                button(x + 56, y, 54, 18, "Restore", () -> {
+                button(x + 56, y, 54, h, "Restore", () -> {
                     c.trashed = false;
                     Library.save(c);
                     rebuildWidgets();
                 });
-                button(x + 113, y, 54, 18, "Delete", () -> deleteForever(c));
+                button(x + 113, y, 54, h, "Delete", () -> deleteForever(c));
             } else {
-                button(x, y, 30, 18, "Play", () -> minecraft.setScreen(new PlayerScreen(this, c)));
-                button(x + 32, y, 30, 18, "Edit", () -> minecraft.setScreen(new EditorScreen(this, c)));
-                button(x + 64, y, 46, 18, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
+                button(x, y, 30, h, "Play", () -> minecraft.setScreen(new PlayerScreen(this, c)));
+                button(x + 32, y, 30, h, "Edit", () -> minecraft.setScreen(new EditorScreen(this, c)));
+                button(x + 64, y, 46, h, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
                     c.name = v;
                     Library.save(c);
                 })));
-                button(x + 112, y, 40, 18, "Delete", () -> {
+                button(x + 112, y, 40, h, "Delete", () -> {
                     c.trashed = true;
                     Library.save(c);
                     rebuildWidgets();
                 });
-                button(x + 154, y, 16, 18, c.favorite ? "\u2605" : "\u2606", () -> {
+                button(x + 154, y, 16, h, c.favorite ? "\u2605" : "\u2606", () -> {
                     c.favorite = !c.favorite;
                     Library.save(c);
                     rebuildWidgets();
@@ -132,8 +135,8 @@ public final class ViewerScreen extends BaseScreen {
         button(width - 100, height - 29, 88, 18, "Import video", this::importVideos);
     }
 
-    private static String name(Library.Clip c) {
-        return c.name.isBlank() ? c.id : c.name;
+    static String name(Library.Clip c) {
+        return c.name.isBlank() ? "Video " + new SimpleDateFormat("dd MMM HH:mm", Locale.ENGLISH).format(new Date(c.created)) : c.name;
     }
 
     private static boolean matches(Library.Clip c, int tab) {
@@ -224,12 +227,13 @@ public final class ViewerScreen extends BaseScreen {
             } else {
                 Ui.icon(g, 128, y + 4, 28);
             }
-            int room = width - 182 - 178;
+            boolean narrow = width < 560;
+            int room = narrow ? width - 188 : width - 182 - 178;
+            String date = new SimpleDateFormat("dd/MM/yy HH:mm").format(new Date(c.created));
+            String size = String.format("%d:%02d  %.1f MB", (int) c.seconds / 60, (int) c.seconds % 60, c.bytes() / 1e6);
             g.drawString(font, Ui.fit(font, name(c), room), 174, y + 3, Ui.TEXT);
-            g.drawString(font, Ui.fit(font, new SimpleDateFormat("dd/MM/yy HH:mm").format(new Date(c.created)), room),
-                    174, y + 14, Ui.MUTED);
-            g.drawString(font, Ui.fit(font, String.format("%d:%02d  %.1f MB", (int) c.seconds / 60, (int) c.seconds % 60,
-                    c.bytes() / 1e6), room), 174, y + 25, Ui.MUTED);
+            g.drawString(font, Ui.fit(font, narrow ? date + "  " + size : date, room), 174, y + (narrow ? 13 : 14), Ui.MUTED);
+            if (!narrow) g.drawString(font, Ui.fit(font, size, room), 174, y + 25, Ui.MUTED);
         }
         String status = StraferRecClient.recorder.isSaving() ? "Saving video..."
                 : !StraferRecClient.recorder.message().isEmpty() ? StraferRecClient.recorder.message()

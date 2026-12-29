@@ -250,7 +250,7 @@ final class EditorScreen extends BaseScreen {
     private void merge() {
         video.stop();
         minecraft.setScreen(new PickerScreen(this, "Add a video", () -> Library.list().stream().filter(c -> !c.trashed)
-                .map(c -> new PickerScreen.Item(c.name.isBlank() ? c.id : c.name, c.id)).collect(Collectors.toList()),
+                .map(c -> new PickerScreen.Item(ViewerScreen.name(c), c.id)).collect(Collectors.toList()),
                 item -> Library.list().stream().filter(c -> c.id.equals(item.path)).findFirst().ifPresent(c -> {
                     undo.push(GSON.toJson(project));
                     redo.clear();

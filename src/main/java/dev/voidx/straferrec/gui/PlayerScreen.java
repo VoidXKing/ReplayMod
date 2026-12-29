@@ -27,7 +27,7 @@ final class PlayerScreen extends BaseScreen {
     private double lastMouseY;
 
     PlayerScreen(Screen parent, Library.Clip clip) {
-        super(clip.name.isBlank() ? clip.id : clip.name, parent);
+        super(ViewerScreen.name(clip), parent);
         this.clip = clip;
     }
 

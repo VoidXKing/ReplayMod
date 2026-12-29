@@ -6,6 +6,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.CameraType;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import org.lwjgl.glfw.GLFW;
 
 @SuppressWarnings("UnstableApiUsage")
@@ -35,57 +38,57 @@ public class StraferGameTest implements FabricClientGameTest {
             context.waitTicks(10);
             context.takeScreenshot("04-viewer");
 
-            context.clickScreenButton("Play");
+            click(context, "Play");
             context.waitTicks(30);
             context.takeScreenshot("05-player");
 
-            context.clickScreenButton("Edit");
+            click(context, "Edit");
             context.waitTicks(20);
             context.takeScreenshot("06-editor");
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.waitTicks(5);
-            context.clickScreenButton("Split");
+            click(context, "Split");
             expectParts(context, 2);
-            context.clickScreenButton("Copy");
-            context.clickScreenButton("Paste");
+            click(context, "Copy");
+            click(context, "Paste");
             expectParts(context, 3);
-            context.clickScreenButton("Delete");
+            click(context, "Delete");
             expectParts(context, 2);
-            context.clickScreenButton("Undo");
+            click(context, "Undo");
             expectParts(context, 3);
-            context.clickScreenButton("Redo");
+            click(context, "Redo");
             expectParts(context, 2);
-            context.clickScreenButton("Speed");
-            context.clickScreenButton("Filter");
-            context.clickScreenButton("Trans");
-            context.clickScreenButton("Effect");
-            context.clickScreenButton("Volume");
-            context.clickScreenButton("Cut");
+            click(context, "Speed");
+            click(context, "Filter");
+            click(context, "Trans");
+            click(context, "Effect");
+            click(context, "Volume");
+            click(context, "Cut");
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.waitTicks(5);
-            context.clickScreenButton("Cut");
-            context.clickScreenButton("Z+");
-            context.clickScreenButton("Z-");
-            context.clickScreenButton("Fit");
-            context.clickScreenButton("Text");
+            click(context, "Cut");
+            click(context, "Z+");
+            click(context, "Z-");
+            click(context, "Fit");
+            click(context, "Text");
             context.waitTicks(20);
             context.takeScreenshot("07-editor-text");
-            context.clickScreenButton("Merge");
+            click(context, "Merge");
             context.waitTicks(5);
             context.takeScreenshot("08-picker");
-            context.clickScreenButton("Cancel");
-            context.clickScreenButton("Shot");
-            context.clickScreenButton("Export");
+            click(context, "Cancel");
+            click(context, "Shot");
+            click(context, "Export");
             context.waitFor(mc -> Library.list().size() == 2, 6000);
             context.waitTicks(5);
             context.takeScreenshot("09-exported");
 
-            context.clickScreenButton("?");
+            click(context, "?");
             context.waitTicks(5);
             context.takeScreenshot("10-help");
-            context.clickScreenButton("OK");
-            context.clickScreenButton("S");
+            click(context, "OK");
+            click(context, "S");
             context.waitTicks(5);
             context.takeScreenshot("11-settings");
 
@@ -94,6 +97,24 @@ public class StraferGameTest implements FabricClientGameTest {
             context.takeScreenshot("12-viewer-two");
             context.setScreen(() -> null);
         }
+    }
+
+    /** A real mouse click on the button with this text. */
+    private static void click(ClientGameTestContext context, String label) {
+        context.waitTicks(2);
+        context.runOnClient(mc -> {
+            for (var child : mc.screen.children()) {
+                if (child instanceof AbstractWidget w && w.visible && w.getMessage().getString().equals(label)) {
+                    var event = new MouseButtonEvent(w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0,
+                            new MouseButtonInfo(0, 0));
+                    mc.screen.mouseClicked(event, false);
+                    if (mc.screen != null) mc.screen.mouseReleased(event);
+                    return;
+                }
+            }
+            throw new AssertionError("no button " + label + " in " + mc.screen.getClass().getSimpleName());
+        });
+        context.waitTicks(2);
     }
 
     private static void expectParts(ClientGameTestContext context, int parts) {
