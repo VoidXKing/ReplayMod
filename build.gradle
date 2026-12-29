@@ -24,3 +24,14 @@ tasks.withType(JavaCompile).configureEach {
     options.release = 21
     options.encoding = 'UTF-8'
 }
+
+// In-game test run by CI
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "strafer_rec_test"
+        enableGameTests = false
+        enableClientGameTests = true
+        eula = true
+    }
+}

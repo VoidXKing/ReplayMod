@@ -238,6 +238,7 @@ final class EditorScreen extends BaseScreen {
                 .map(c -> new PickerScreen.Item(c.name.isBlank() ? c.id : c.name, c.id)).collect(Collectors.toList()),
                 item -> Library.list().stream().filter(c -> c.id.equals(item.path)).findFirst().ifPresent(c -> {
                     undo.push(GSON.toJson(project));
+                    redo.clear();
                     project.segments.add(new Project.Segment(c.video().toString(), 0, c.seconds));
                 })));
     }
@@ -262,6 +263,7 @@ final class EditorScreen extends BaseScreen {
                     .collect(Collectors.toList());
         }, item -> {
             undo.push(GSON.toJson(project));
+            redo.clear();
             use.accept(item.path);
         }));
     }

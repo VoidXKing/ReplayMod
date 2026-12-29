@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "strafer_rec_test",
+  "version": "1",
+  "environment": "client",
+  "entrypoints": { "fabric-client-gametest": ["dev.voidx.straferrec.gui.StraferGameTest"] }
+}
