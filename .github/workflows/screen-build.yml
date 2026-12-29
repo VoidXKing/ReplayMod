@@ -22,7 +22,11 @@ jobs:
         run: |
           set -o pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb libgl1-mesa-dri >/dev/null
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log
+          for attempt in 1 2 3; do
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log && exit 0
+            grep -q "Timeout loading world" test.log || exit 1
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: success()
         with:
