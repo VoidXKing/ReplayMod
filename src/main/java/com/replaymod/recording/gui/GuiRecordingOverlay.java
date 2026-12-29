@@ -48,12 +48,14 @@ public class GuiRecordingOverlay extends EventRegistrations {
             TextRenderer fontRenderer = mc.textRenderer;
             String text = guiControls.isPaused() ? I18n.translate("replaymod.gui.paused") : I18n.translate("replaymod.gui.recording");
             MinecraftGuiRenderer renderer = new MinecraftGuiRenderer(stack);
-            renderer.drawString(30, 18 - (fontRenderer.fontHeight / 2), 0xffffffff, text.toUpperCase());
-            renderer.bindTexture(TEXTURE);
+            renderer.drawRect(6, 6, fontRenderer.getWidth(text.toUpperCase()) + 32, 24, 0x99101016);
+            renderer.drawRect(6, 6, fontRenderer.getWidth(text.toUpperCase()) + 32, 1, 0x40ffffff);
+            renderer.drawString(32, 18 - (fontRenderer.fontHeight / 2), 0xffffffff, text.toUpperCase());
+            renderer.bindTexture(com.replaymod.core.ReplayMod.LOGO_FAVICON);
             //#if MC<11700
             enableAlphaTest();
             //#endif
-            renderer.drawTexturedRect(10, 10, 58, 20, 16, 16, 16, 16, TEXTURE_SIZE, TEXTURE_SIZE);
+            renderer.drawTexturedRect(8, 8, 0, 0, 20, 20, 164, 164, 164, 164);
         }
     }
 }

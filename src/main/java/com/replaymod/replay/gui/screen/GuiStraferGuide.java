@@ -12,7 +12,8 @@ import de.johni0702.minecraft.gui.layout.VerticalLayout;
 public class GuiStraferGuide extends GuiScreen {
     private static final String[] LINES = {
             "RECORD: just play. M adds a marker. Save and Quit keeps the video.",
-            "WATCH: select a video, press Load. P = play / pause.",
+            "WATCH: press Play on a video. P = play / pause.",
+            "F5 switches you made while recording are replayed too.",
             "MOUSE: click the bottom bar to jump. Drag the slider for speed.",
             "MAKE AN MP4:",
             "1. Go to the start. Press I (view) and O (time).",
@@ -34,7 +35,7 @@ public class GuiStraferGuide extends GuiScreen {
             text.addElements(null, new GuiLabel().setText(line));
         }
         final GuiButton next = new GuiButton(this).setSize(160, 20).setLabel("Open Video Viewer")
-                .onClick(() -> new GuiReplayViewer(mod).display());
+                .onClick(() -> new GuiStraferViewer(mod).display());
 
         setLayout(new CustomLayout<GuiScreen>() {
             @Override

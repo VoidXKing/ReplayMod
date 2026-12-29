@@ -76,8 +76,8 @@ public class GuiReplayOverlay extends AbstractGuiOverlay<GuiReplayOverlay> {
         setLayout(new CustomLayout<GuiReplayOverlay>() {
             @Override
             protected void layout(GuiReplayOverlay container, int width, int height) {
-                pos(topPanel, 10, 10);
-                size(topPanel, width - 20, 20);
+                pos(topPanel, 36, 10);
+                size(topPanel, width - 46, 20);
 
                 pos(statusIndicatorPanel, width / 2, height - 21);
                 width(statusIndicatorPanel, width / 2 - 5);
@@ -162,6 +162,12 @@ public class GuiReplayOverlay extends AbstractGuiOverlay<GuiReplayOverlay> {
             // Note that this only applies to when the mouse is visible, otherwise
             // the draw method isn't called in the first place
             return;
+        }
+        if (renderInfo.layer == 0) {
+            renderer.drawRect(4, 5, size.getWidth() - 8, 53, 0x80101016);
+            renderer.drawRect(4, 5, size.getWidth() - 8, 1, 0x40ffffff);
+            renderer.bindTexture(com.replaymod.core.ReplayMod.LOGO_FAVICON);
+            renderer.drawTexturedRect(9, 9, 0, 0, 22, 22, 164, 164, 164, 164);
         }
         super.draw(renderer, size, renderInfo);
     }

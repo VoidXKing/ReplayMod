@@ -1,131 +1,142 @@
 package com.replaymod.core.gui;
 
+import com.replaymod.core.ReplayMod;
 import com.replaymod.core.SettingsRegistry;
+import de.johni0702.minecraft.gui.GuiRenderer;
+import de.johni0702.minecraft.gui.RenderInfo;
 import de.johni0702.minecraft.gui.container.AbstractGuiScreen;
-import de.johni0702.minecraft.gui.container.GuiPanel;
-import de.johni0702.minecraft.gui.element.GuiButton;
-import de.johni0702.minecraft.gui.element.GuiElement;
-import de.johni0702.minecraft.gui.element.GuiLabel;
-import de.johni0702.minecraft.gui.element.GuiToggleButton;
-import de.johni0702.minecraft.gui.element.advanced.GuiDropdownMenu;
 import de.johni0702.minecraft.gui.layout.CustomLayout;
-import de.johni0702.minecraft.gui.layout.HorizontalLayout;
-import de.johni0702.minecraft.gui.layout.VerticalLayout;
-import de.johni0702.minecraft.gui.utils.Consumer;
-import de.johni0702.minecraft.gui.utils.lwjgl.Dimension;
 import de.johni0702.minecraft.gui.utils.lwjgl.ReadableDimension;
 import net.minecraft.client.resource.language.I18n;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
+/** Strafer REC Settings: categories on the left, switches on the right. */
 public class GuiReplaySettings extends AbstractGuiScreen<GuiReplaySettings> {
+    private String selected;
 
+    @SuppressWarnings("unchecked")
     public GuiReplaySettings(final net.minecraft.client.gui.screen.Screen parent, final SettingsRegistry settingsRegistry) {
-        final GuiButton doneButton = new GuiButton(this).setI18nLabel("gui.done").setSize(200, 20).onClick(new Runnable() {
-            @Override
-            public void run() {
-                getMinecraft().openScreen(parent);
-            }
-        });
-
-        final GuiPanel allElements = new GuiPanel(this).setLayout(new HorizontalLayout().setSpacing(10));
-        GuiPanel leftColumn = new GuiPanel().setLayout(new VerticalLayout().setSpacing(4));
-        GuiPanel rightColumn = new GuiPanel().setLayout(new VerticalLayout().setSpacing(4));
-        allElements.addElements(new VerticalLayout.Data(0), leftColumn, rightColumn);
-        HorizontalLayout.Data leftHorizontalData = new HorizontalLayout.Data(1);
-        HorizontalLayout.Data rightHorizontalData = new HorizontalLayout.Data(0);
-        int i = 0;
-        for (final SettingsRegistry.SettingKey<?> key : settingsRegistry.getSettings()) {
+        final Map<String, List<SettingsRegistry.SettingKey<?>>> categories = new LinkedHashMap<>();
+        for (SettingsRegistry.SettingKey<?> key : settingsRegistry.getSettings()) {
             if (key.getDisplayString() != null) {
-                GuiElement<?> element;
-                if (key.getDefault() instanceof Boolean) {
-                    @SuppressWarnings("unchecked")
-                    final SettingsRegistry.SettingKey<Boolean> booleanKey = (SettingsRegistry.SettingKey<Boolean>) key;
-                    final GuiToggleButton button = new GuiToggleButton<>().setSize(150, 20)
-                            .setI18nLabel(key.getDisplayString()).setSelected(settingsRegistry.get(booleanKey) ? 0 : 1)
-                            .setValues(I18n.translate("options.on"), I18n.translate("options.off"));
-                    element = button.onClick(new Runnable() {
-                        @Override
-                        public void run() {
-                            settingsRegistry.set(booleanKey, button.getSelected() == 0);
-                            settingsRegistry.save();
-                        }
-                    });
-                } else if (key instanceof SettingsRegistry.MultipleChoiceSettingKey) {
-                    final SettingsRegistry.MultipleChoiceSettingKey<?> multipleChoiceKey =
-                            (SettingsRegistry.MultipleChoiceSettingKey<?>) key;
-                    List<?> values = multipleChoiceKey.getChoices();
-                    MultipleChoiceDropdownEntry[] entries = new MultipleChoiceDropdownEntry[values.size()];
-                    int selected = 0;
-                    Object currentValue = settingsRegistry.get(multipleChoiceKey);
-                    for (int j = 0; j < entries.length; j++) {
-                        Object value = values.get(j);
-                        entries[j] = new MultipleChoiceDropdownEntry(value,
-                                I18n.translate(multipleChoiceKey.getDisplayString()) + ": " + I18n.translate(value.toString()));
-                        if (currentValue.equals(value)) {
-                            selected = j;
-                        }
-                    }
-                    final GuiDropdownMenu<MultipleChoiceDropdownEntry> menu = new GuiDropdownMenu<MultipleChoiceDropdownEntry>() {
-                        @Override
-                        protected ReadableDimension calcMinSize() {
-                            ReadableDimension size = super.calcMinSize();
-                            if (size.getWidth() > 150) {
-                                return new Dimension(150, size.getHeight());
-                            } else {
-                                return size;
-                            }
-                        }
-                    }.setSize(150, 20).setValues(entries);
-                    menu.setSelected(selected).onSelection(new Consumer<Integer>() {
-                        @Override
-                        public void consume(Integer obj) {
-                            settingsRegistry.set((SettingsRegistry.SettingKey) multipleChoiceKey,
-                                    menu.getSelectedValue().value);
-                            settingsRegistry.save();
-                        }
-                    });
-                    element = menu;
-                } else {
-                    throw new IllegalArgumentException("Type " + key.getDefault().getClass() + " not supported.");
-                }
-
-                if (i++ % 2 == 0) {
-                    leftColumn.addElements(leftHorizontalData, element);
-                } else {
-                    rightColumn.addElements(rightHorizontalData, element);
-                }
+                categories.computeIfAbsent(key.getCategory(), c -> new ArrayList<>()).add(key);
             }
         }
+        categories.put("about", new ArrayList<>());
+        selected = categories.keySet().iterator().next();
+
+        final List<GlassButton> tabs = new ArrayList<>();
+        final Map<String, List<GlassButton>> pages = new LinkedHashMap<>();
+        for (Map.Entry<String, List<SettingsRegistry.SettingKey<?>>> category : categories.entrySet()) {
+            final String id = category.getKey();
+            GlassButton tab = new GlassButton(this, () -> title(id), () -> id.equals(selected), false);
+            tab.onClick(() -> selected = id);
+            tabs.add(tab);
+
+            List<GlassButton> page = new ArrayList<>();
+            for (SettingsRegistry.SettingKey<?> key : category.getValue()) {
+                GlassButton row;
+                if (key.getDefault() instanceof Boolean) {
+                    SettingsRegistry.SettingKey<Boolean> flag = (SettingsRegistry.SettingKey<Boolean>) key;
+                    row = new GlassButton(this, () -> I18n.translate(flag.getDisplayString()),
+                            () -> settingsRegistry.get(flag), true);
+                    row.onClick(() -> {
+                        settingsRegistry.set(flag, !settingsRegistry.get(flag));
+                        settingsRegistry.save();
+                    });
+                } else if (key instanceof SettingsRegistry.MultipleChoiceSettingKey) {
+                    SettingsRegistry.MultipleChoiceSettingKey<Object> choice =
+                            (SettingsRegistry.MultipleChoiceSettingKey<Object>) key;
+                    row = new GlassButton(this, () -> I18n.translate(choice.getDisplayString()) + ": "
+                            + I18n.translate(settingsRegistry.get(choice).toString()), () -> false, false);
+                    row.onClick(() -> {
+                        List<Object> values = new ArrayList<>(choice.getChoices());
+                        int next = (values.indexOf(settingsRegistry.get(choice)) + 1) % values.size();
+                        settingsRegistry.set(choice, values.get(next));
+                        settingsRegistry.save();
+                    });
+                } else {
+                    continue;
+                }
+                page.add(row);
+            }
+            pages.put(id, page);
+        }
+
+        final GlassButton done = new GlassButton(this, () -> "Done", () -> true, false);
+        done.onClick(() -> getMinecraft().openScreen(parent));
+        final GlassButton reset = new GlassButton(this, () -> "Reset to Default", () -> false, false);
+        reset.onClick(() -> {
+            for (SettingsRegistry.SettingKey<?> key : categories.getOrDefault(selected, new ArrayList<>())) {
+                SettingsRegistry.SettingKey<Object> any = (SettingsRegistry.SettingKey<Object>) key;
+                settingsRegistry.set(any, any.getDefault());
+            }
+            settingsRegistry.save();
+        });
+        final GlassButton close = new GlassButton(this, () -> "X", () -> false, false);
+        close.onClick(() -> getMinecraft().openScreen(parent));
 
         setLayout(new CustomLayout<GuiReplaySettings>() {
             @Override
             protected void layout(GuiReplaySettings container, int width, int height) {
-                pos(allElements, width / 2 - 155, height / 6);
-                pos(doneButton, width / 2 - 100, height - 27);
+                pos(close, width - 32, 9);
+                size(close, 18, 18);
+                for (int i = 0; i < tabs.size(); i++) {
+                    pos(tabs.get(i), 10, 38 + i * 21);
+                    size(tabs.get(i), 84, 18);
+                }
+                int columnWidth = (width - 118) / 2;
+                for (Map.Entry<String, List<GlassButton>> page : pages.entrySet()) {
+                    boolean visible = page.getKey().equals(selected);
+                    int rows = Math.max(1, (height - 90) / 22);
+                    for (int i = 0; i < page.getValue().size(); i++) {
+                        GlassButton row = page.getValue().get(i);
+                        pos(row, visible ? 106 + (i / rows) * (columnWidth + 4) : -1000,
+                                visible ? 52 + (i % rows) * 22 : -1000);
+                        size(row, columnWidth, 20);
+                    }
+                }
+                pos(reset, 106, height - 30);
+                size(reset, 100, 18);
+                pos(done, width - 92, height - 30);
+                size(done, 80, 18);
             }
         });
+    }
 
-        setTitle(new GuiLabel().setI18nText("replaymod.gui.settings.title"));
+    private static String title(String category) {
+        return category.isEmpty() ? "General"
+                : Character.toUpperCase(category.charAt(0)) + category.substring(1);
+    }
+
+    @Override
+    public void draw(GuiRenderer renderer, ReadableDimension size, RenderInfo renderInfo) {
+        if (renderInfo.layer == 0) {
+            int width = size.getWidth();
+            int height = size.getHeight();
+            renderer.drawRect(4, 4, width - 8, height - 8, 0xb0101016);
+            renderer.drawRect(4, 4, width - 8, 28, 0x40ffffff, 0x40ffffff, 0x08ffffff, 0x08ffffff);
+            renderer.drawRect(4, 32, width - 8, 1, 0xffe11d48);
+            renderer.drawRect(100, 34, 1, height - 40, 0x30ffffff);
+            renderer.bindTexture(ReplayMod.LOGO_FAVICON);
+            renderer.drawTexturedRect(9, 8, 0, 0, 22, 22, 164, 164, 164, 164);
+            renderer.drawString(36, 14, 0xffffffff, "Strafer REC Settings");
+            renderer.drawString(106, 39, 0xffff4d6d, title(selected));
+            if ("about".equals(selected)) {
+                renderer.drawString(106, 56, 0xffffffff, "Strafer REC");
+                renderer.drawString(106, 70, 0xffa8a8b3, "Developer: VoidX");
+                renderer.drawString(106, 84, 0xffa8a8b3, "Record, watch and render your game.");
+            }
+        }
+        super.draw(renderer, size, renderInfo);
     }
 
     @Override
     protected GuiReplaySettings getThis() {
         return this;
-    }
-
-    private static class MultipleChoiceDropdownEntry {
-        private final Object value;
-        private final String text;
-
-        public MultipleChoiceDropdownEntry(Object value, String text) {
-            this.value = value;
-            this.text = text;
-        }
-
-        @Override
-        public String toString() {
-            return text;
-        }
     }
 }

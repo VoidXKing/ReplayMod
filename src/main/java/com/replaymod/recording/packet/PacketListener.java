@@ -131,6 +131,19 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
     private long timePassedWhilePaused;
     private volatile boolean serverWasPaused;
 
+    /** Camera view (F5) changes as "time view" lines, stored inside the replay file. */
+    private final StringBuilder views = new StringBuilder();
+    private int lastView = -1;
+
+    public void recordView(int view) {
+        if (serverWasPaused || view == lastView) return;
+        lastView = view;
+        long time = Math.max(0, System.currentTimeMillis() - startTime - timePassedWhilePaused);
+        synchronized (views) {
+            views.append(time).append(' ').append(view).append('\n');
+        }
+    }
+
     /**
      * Used to keep track of the last metadata save job submitted to the save service and
      * as such prevents unnecessary writes.
@@ -278,6 +291,18 @@ public class PacketListener extends ChannelInboundHandlerAdapter {
                 packetOutputStream.close();
             } catch (IOException e) {
                 logger.error("Failed to close packet output stream:", e);
+            }
+
+            synchronized (replayFile) {
+                String viewLines;
+                synchronized (views) {
+                    viewLines = views.toString();
+                }
+                try (java.io.OutputStream out = replayFile.write("strafer_views.txt")) {
+                    out.write(viewLines.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (IOException e) {
+                    logger.error("Failed to save camera views:", e);
+                }
             }
 
             List<Pair<Path, ReplayMetaData>> outputPaths;

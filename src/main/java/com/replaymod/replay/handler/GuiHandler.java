@@ -374,7 +374,7 @@ public class GuiHandler extends EventRegistrations {
 
             GuiReplayButton replayButton = new GuiReplayButton();
             replayButton
-                    .onClick(() -> new GuiReplayViewer(mod).display())
+                    .onClick(() -> new com.replaymod.replay.gui.screen.GuiStraferViewer(mod).display())
                     .setTooltip(new GuiTooltip().setI18nText("replaymod.gui.replayviewer"));
 
             vanillaGui.setLayout(new CustomLayout<de.johni0702.minecraft.gui.container.GuiScreen>(vanillaGui.getLayout()) {
@@ -533,7 +533,7 @@ public class GuiHandler extends EventRegistrations {
             if (button.id == BUTTON_REPLAY_VIEWER) {
                 java.nio.file.Path seen = mod.getCore().getMinecraft().runDirectory.toPath().resolve("strafer_rec_guide_seen");
                 if (java.nio.file.Files.exists(seen)) {
-                    new GuiReplayViewer(mod).display();
+                    new com.replaymod.replay.gui.screen.GuiStraferViewer(mod).display();
                 } else {
                     try {
                         java.nio.file.Files.createFile(seen);

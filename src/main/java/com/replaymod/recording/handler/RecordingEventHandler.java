@@ -176,6 +176,7 @@ public class RecordingEventHandler extends EventRegistrations {
     private void onPlayerTick() {
         if (mc.player == null) return;
         ClientPlayerEntity player = mc.player;
+        packetListener.recordView(mc.options.getPerspective().ordinal());
         try {
 
             boolean force = false;
