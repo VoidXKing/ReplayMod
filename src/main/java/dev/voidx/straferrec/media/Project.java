@@ -17,6 +17,8 @@ public final class Project {
         public int look;
         public int transition;
         public int blur;
+        public int volume = 100;
+        public int opacity = 100;
 
         public Segment() {}
 
@@ -36,6 +38,8 @@ public final class Project {
             s.look = look;
             s.transition = transition;
             s.blur = blur;
+            s.volume = volume;
+            s.opacity = opacity;
             return s;
         }
     }
@@ -47,9 +51,12 @@ public final class Project {
         public int size = 2;      // 1 small, 2 medium, 3 large
         public int position = 2;  // 0 top, 1 middle, 2 bottom
         public int color;         // index into COLORS
+        public int font;          // index into FONTS
     }
 
     public static final int[] COLORS = {0xFFFFFF, 0xE11D48, 0xFFD166, 0x4ADE80, 0x60A5FA};
+
+    public static final String[] FONTS = {"Clean", "Classic", "Code"};
 
     public static final class Sound {
         public String file;

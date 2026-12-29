@@ -5,7 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Turns a Project into one MP4 with FFmpeg. sourceWidth/Height are used for "original size". */
 public final class Exporter {
@@ -25,6 +27,12 @@ public final class Exporter {
         StringBuilder graph = new StringBuilder();
         int input = 0;
         StringBuilder joined = new StringBuilder();
+        // Videos can carry their own sound (imported ones do).
+        Map<String, Boolean> hasSound = new HashMap<>();
+        for (Project.Segment s : p.segments) {
+            if (!hasSound.containsKey(s.file)) hasSound.put(s.file, Ffmpeg.probe(ffmpeg, Path.of(s.file)).audio);
+        }
+        boolean ownSound = hasSound.containsValue(true);
         for (Project.Segment s : p.segments) {
             cmd.addAll(List.of("-ss", Filters.number(s.in), "-t", Filters.number(s.out - s.in), "-i", s.file));
             graph.append('[').append(input).append(":v]setpts=(PTS-STARTPTS)/").append(Filters.number(s.speed))
@@ -32,6 +40,10 @@ public final class Exporter {
                     .append(",scale=").append(width).append(':').append(height)
                     .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(':').append(height)
                     .append(":(ow-iw)/2:(oh-ih)/2,fps=").append(p.fps).append(",setsar=1");
+            if (s.opacity < 100) {
+                String o = Filters.number(s.opacity / 100.0);
+                graph.append(",format=rgb24,colorchannelmixer=rr=").append(o).append(":gg=").append(o).append(":bb=").append(o);
+            }
             if (s.blur > 0) graph.append(",tmix=frames=").append(s.blur + 1);
             double length = s.length();
             if (s.transition == 1 && length > 1) {
@@ -41,9 +53,21 @@ public final class Exporter {
             graph.append(",tpad=stop_mode=clone:stop_duration=1,trim=duration=").append(Filters.number(length))
                     .append(",setpts=PTS-STARTPTS[v").append(input).append("];");
             joined.append("[v").append(input).append(']');
+            if (ownSound) {
+                if (hasSound.get(s.file)) {
+                    graph.append('[').append(input).append(":a]asetpts=PTS-STARTPTS").append(tempo(s.speed))
+                            .append(",volume=").append(Filters.number(s.volume / 100.0))
+                            .append(",aresample=48000,aformat=channel_layouts=stereo,apad");
+                } else {
+                    graph.append("anullsrc=r=48000:cl=stereo");
+                }
+                graph.append(",atrim=duration=").append(Filters.number(length)).append(",asetpts=PTS-STARTPTS[a")
+                        .append(input).append("];");
+                joined.append("[a").append(input).append(']');
+            }
             input++;
         }
-        graph.append(joined).append("concat=n=").append(p.segments.size()).append(":v=1:a=0[video0]");
+        graph.append(joined).append("concat=n=").append(p.segments.size()).append(ownSound ? ":v=1:a=1[video0][own]" : ":v=1:a=0[video0]");
         String video = "video0";
         int layer = 0;
 
@@ -67,10 +91,14 @@ public final class Exporter {
         }
         graph.append(";[").append(video).append("]format=yuv420p[vout]");
 
-        boolean audio = !p.music.isEmpty() || !p.sounds.isEmpty();
+        boolean audio = ownSound || !p.music.isEmpty() || !p.sounds.isEmpty();
         if (audio) {
             StringBuilder mix = new StringBuilder("[quiet]");
             int count = 1;
+            if (ownSound) {
+                mix.append("[own]");
+                count++;
+            }
             graph.append(";anullsrc=r=48000:cl=stereo,atrim=0:").append(Filters.number(total)).append("[quiet]");
             if (!p.music.isEmpty()) {
                 cmd.addAll(List.of("-stream_loop", "-1", "-i", p.music));
@@ -99,5 +127,19 @@ public final class Exporter {
         Files.createDirectories(output.toAbsolutePath().getParent());
         Ffmpeg.run(cmd, work.resolve("export.log"));
         Files.move(temp, output, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    /** atempo only accepts 0.5 to 2 per step. */
+    private static String tempo(double speed) {
+        StringBuilder out = new StringBuilder();
+        while (speed > 2) {
+            out.append(",atempo=2");
+            speed /= 2;
+        }
+        while (speed < 0.5) {
+            out.append(",atempo=0.5");
+            speed /= 0.5;
+        }
+        return speed == 1 ? out.toString() : out.append(",atempo=").append(Filters.number(speed)).toString();
     }
 }

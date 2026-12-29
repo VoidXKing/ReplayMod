@@ -14,6 +14,10 @@ public class StraferGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         context.waitTicks(20);
         context.takeScreenshot("01-title");
+        context.runOnClient(mc -> {
+            mc.options.renderDistance().set(2);
+            mc.options.simulationDistance().set(5);
+        });
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             world.getClientWorld().waitForChunksRender();
             context.runOnClient(mc -> StraferRecClient.recorder.start());
@@ -46,17 +50,17 @@ public class StraferGameTest implements FabricClientGameTest {
             context.clickScreenButton("Copy");
             context.clickScreenButton("Paste");
             expectParts(context, 3);
-            context.clickScreenButton("Del");
+            context.clickScreenButton("Delete");
             expectParts(context, 2);
             context.clickScreenButton("Undo");
             expectParts(context, 3);
             context.clickScreenButton("Redo");
             expectParts(context, 2);
-            context.clickScreenButton("Spd");
+            context.clickScreenButton("Speed");
             context.clickScreenButton("Filter");
-            context.clickScreenButton("Fade");
-            context.clickScreenButton("Blur");
-            context.clickScreenButton("Vol");
+            context.clickScreenButton("Trans");
+            context.clickScreenButton("Effect");
+            context.clickScreenButton("Volume");
             context.clickScreenButton("Cut");
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.waitTicks(5);

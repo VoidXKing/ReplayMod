@@ -19,10 +19,11 @@ final class TitleImage {
         Graphics2D g = image.createGraphics();
         g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         int size = height * (title.size + 1) / 30;
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, size));
+        String family = title.font == 1 ? Font.SERIF : title.font == 2 ? Font.MONOSPACED : Font.SANS_SERIF;
+        g.setFont(new Font(family, Font.BOLD, size));
         FontMetrics m = g.getFontMetrics();
         while (m.stringWidth(title.text) > width * 9 / 10 && size > 10) {
-            g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, --size));
+            g.setFont(new Font(family, Font.BOLD, --size));
             m = g.getFontMetrics();
         }
         int x = (width - m.stringWidth(title.text)) / 2;

@@ -70,10 +70,17 @@ final class EditorScreen extends BaseScreen {
         button(width - 30, 4, 12, 18, "S", () -> minecraft.setScreen(new SettingsScreen(this)));
         button(width - 16, 4, 12, 18, "X", this::onClose);
 
+        if (width >= 520) {
+            EditBox name = new EditBox(font, x + 198, 5, width - 118 - (x + 198) - 8, 16, Component.literal("Project name"));
+            name.setMaxLength(60);
+            name.setValue(project.name);
+            name.setResponder(v -> project.name = v);
+            addRenderableWidget(name);
+        }
+
         // Tools
-        String[] names = {"Split", "Cut", "Copy", "Paste", "Del", "Merge", "Spd", "Vol", "Text", "Filter", "Fade", "Blur", "Logo"};
+        String[] names = {"Cut", "Copy", "Paste", "Delete", "Split", "Merge", "Speed", "Volume", "Text", "Filter", "Trans", "Effect", "Logo"};
         Runnable[] actions = {
-                () -> edit(() -> note = project.split(position) ? "Split" : "Move away from the edge first"),
                 this::cut,
                 () -> {
                     copied = segment().copy();
@@ -87,9 +94,10 @@ final class EditorScreen extends BaseScreen {
                     if (project.segments.size() < 2) note = "Split first, then delete a part";
                     else edit(() -> project.segments.remove(project.indexAt(position)));
                 },
+                () -> edit(() -> note = project.split(position) ? "Split" : "Move away from the edge first"),
                 this::merge,
                 () -> edit(() -> segment().speed = next(Project.SPEEDS, segment().speed)),
-                () -> edit(() -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25),
+                () -> edit(() -> segment().volume = segment().volume >= 200 ? 0 : segment().volume + 25),
                 this::addText,
                 () -> edit(() -> segment().look = (segment().look + 1) % Project.LOOKS.length),
                 () -> edit(() -> segment().transition = (segment().transition + 1) % Project.TRANSITIONS.length),
@@ -97,7 +105,7 @@ final class EditorScreen extends BaseScreen {
                 this::picture,
         };
         for (int i = 0; i < names.length; i++) {
-            button(4 + (i % 2) * 37, 26 + (i / 2) * 17, 35, 15, names[i], actions[i]);
+            button(3 + (i % 2) * 39, 26 + (i / 2) * 17, 38, 15, names[i], actions[i]);
         }
 
         // Properties
@@ -128,14 +136,17 @@ final class EditorScreen extends BaseScreen {
     private void properties(int px) {
         if (tab == 0) {
             row(px, 0, () -> "Speed " + segment().speed + "x", () -> segment().speed = next(Project.SPEEDS, segment().speed));
-            row(px, 1, () -> "Filter " + Project.LOOKS[segment().look % Project.LOOKS.length],
+            row(px, 1, () -> "Volume " + segment().volume + "%",
+                    () -> segment().volume = segment().volume >= 200 ? 0 : segment().volume + 25);
+            row(px, 2, () -> "Opacity " + segment().opacity + "%",
+                    () -> segment().opacity = segment().opacity <= 25 ? 100 : segment().opacity - 25);
+            row(px, 3, () -> "Filter " + Project.LOOKS[segment().look % Project.LOOKS.length],
                     () -> segment().look = (segment().look + 1) % Project.LOOKS.length);
-            row(px, 2, () -> "Fade " + (segment().transition == 0 ? "off" : "on"),
+            row(px, 4, () -> "Fade " + (segment().transition == 0 ? "off" : "on"),
                     () -> segment().transition = 1 - segment().transition);
-            row(px, 3, () -> "Motion blur " + segment().blur, () -> segment().blur = (segment().blur + 1) % 4);
-            row(px, 4, () -> "Music vol " + project.musicVolume + "%",
+            row(px, 5, () -> "Motion blur " + segment().blur, () -> segment().blur = (segment().blur + 1) % 4);
+            row(px, 6, () -> "Music vol " + project.musicVolume + "%",
                     () -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25);
-            row(px, 5, () -> project.picture.isEmpty() ? "No logo" : "Remove logo", () -> project.picture = "");
         } else if (tab == 1) {
             if (title < 0 || title >= project.titles.size()) {
                 button(px, 44, 104, 15, "Add text", this::addText);
@@ -152,16 +163,18 @@ final class EditorScreen extends BaseScreen {
             row(px, 3, () -> "Colour " + (t.color + 1), () -> t.color = (t.color + 1) % Project.COLORS.length);
             row(px, 4, () -> "Starts here", () -> t.start = Math.min(position, t.end - 0.2));
             row(px, 5, () -> "Ends here", () -> t.end = Math.max(position, t.start + 0.2));
-            row(px, 6, () -> "Remove text", () -> {
+            row(px, 6, () -> "Font " + Project.FONTS[t.font], () -> t.font = (t.font + 1) % Project.FONTS.length);
+            button(px, 44 + 7 * 17, 104, 15, "Remove text", () -> edit(() -> {
                 project.titles.remove(t);
                 title = project.titles.size() - 1;
-            });
+            }));
         } else {
             row(px, 0, () -> "Size " + (project.height == 0 ? "original" : project.height + "p"),
                     () -> project.height = project.height == 0 ? 720 : project.height == 720 ? 1080 : 0);
             row(px, 1, () -> project.fps + " FPS", () -> project.fps = project.fps == 60 ? 30 : 60);
             row(px, 2, () -> new String[]{"Small file", "Good quality", "Best quality"}[project.quality],
                     () -> project.quality = (project.quality + 1) % 3);
+            row(px, 4, () -> project.picture.isEmpty() ? "No logo" : "Remove logo", () -> project.picture = "");
             EditBox box = new EditBox(font, px + 1, 95, 102, 15, Component.literal("Name"));
             box.setMaxLength(60);
             box.setValue(project.name);
@@ -191,6 +204,7 @@ final class EditorScreen extends BaseScreen {
         video.stop();
         change.run();
         position = Math.min(position, project.duration());
+        autoSave();
         rebuildWidgets();
     }
 
@@ -203,6 +217,7 @@ final class EditorScreen extends BaseScreen {
         to.push(GSON.toJson(project));
         project = GSON.fromJson(from.pop(), Project.class);
         position = Math.min(position, project.duration());
+        autoSave();
         rebuildWidgets();
     }
 
@@ -312,6 +327,14 @@ final class EditorScreen extends BaseScreen {
         }
     }
 
+    private void autoSave() {
+        try {
+            Files.writeString(clip.project(), GSON.toJson(project));
+        } catch (IOException e) {
+            StraferRecClient.LOG.warn("Auto save failed", e);
+        }
+    }
+
     private void save() {
         try {
             Files.writeString(clip.project(), GSON.toJson(project));
@@ -408,6 +431,10 @@ final class EditorScreen extends BaseScreen {
         advance();
         super.render(g, mouseX, mouseY, delta);
         int[] r = video.render(g, 80, 26, width - 192, height - 100);
+        Project.Segment now = segment();
+        if (now.opacity < 100) g.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], (255 - now.opacity * 255 / 100) << 24);
+        String format = (project.height == 0 ? "Original" : project.height + "p") + " \u2022 " + project.fps + " FPS";
+        g.drawString(font, format, r[0] + r[2] - font.width(format) - 3, r[1] + r[3] - 10, Ui.TEXT);
         for (Project.Title t : project.titles) {
             if (position >= t.start && position <= t.end) {
                 int y = r[1] + (t.position == 0 ? r[3] / 12 : t.position == 1 ? r[3] / 2 - 4 : r[3] * 10 / 12);
@@ -416,7 +443,7 @@ final class EditorScreen extends BaseScreen {
         }
         g.drawString(font, Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
         String status = ffmpeg == null ? "FFmpeg is missing: winget install Gyan.FFmpeg"
-                : busy || !job.isEmpty() ? job : note;
+                : busy || !job.isEmpty() ? job : note + "  |  Auto save: ON";
         g.drawString(font, Ui.fit(font, status, width - 214), 6, height - 13, Ui.MUTED);
     }
 
