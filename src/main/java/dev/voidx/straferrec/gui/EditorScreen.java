@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 /** The video editor. */
 final class EditorScreen extends BaseScreen {
     private static final Gson GSON = new Gson();
-    private static final String[] TABS = {"Clip", "Text", "Export"};
+    private static final String[] TABS = {"Clip", "Text", "Video"};
     private static volatile String job = "";
     private static volatile boolean busy;
 
@@ -164,7 +164,7 @@ final class EditorScreen extends BaseScreen {
             row(px, 4, () -> "Starts here", () -> t.start = Math.min(position, t.end - 0.2));
             row(px, 5, () -> "Ends here", () -> t.end = Math.max(position, t.start + 0.2));
             row(px, 6, () -> "Font " + Project.FONTS[t.font], () -> t.font = (t.font + 1) % Project.FONTS.length);
-            button(px, 44 + 7 * 17, 104, 15, "Remove text", () -> edit(() -> {
+            button(px, 44 + 7 * rowStep(), 104, rowStep() - 2, "Remove text", () -> edit(() -> {
                 project.titles.remove(t);
                 title = project.titles.size() - 1;
             }));
@@ -183,8 +183,13 @@ final class EditorScreen extends BaseScreen {
         }
     }
 
+    /** Keeps all eight property rows above the timeline on small windows. */
+    private int rowStep() {
+        return Math.min(17, (height - 118) / 8);
+    }
+
     private void row(int x, int index, java.util.function.Supplier<String> label, Runnable change) {
-        button(x, 44 + index * 17, 104, 15, label, () -> edit(change));
+        button(x, 44 + index * rowStep(), 104, rowStep() - 2, label, () -> edit(change));
     }
 
     private static double next(double[] values, double now) {
