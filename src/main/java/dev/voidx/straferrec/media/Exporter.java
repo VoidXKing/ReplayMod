@@ -1,0 +1,103 @@
+package dev.voidx.straferrec.media;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Turns a Project into one MP4 with FFmpeg. sourceWidth/Height are used for "original size". */
+public final class Exporter {
+    private Exporter() {}
+
+    public static void export(String ffmpeg, Project p, int sourceWidth, int sourceHeight, Path work, Path output)
+            throws IOException, InterruptedException {
+        if (p.segments.isEmpty()) throw new IOException("Nothing to export");
+        Files.createDirectories(work);
+        int height = p.height == 0 ? sourceHeight : p.height;
+        int width = p.height == 0 ? sourceWidth : p.height * 16 / 9;
+        width -= width % 2;
+        height -= height % 2;
+        double total = p.duration();
+
+        List<String> cmd = new ArrayList<>(List.of(ffmpeg, "-y", "-nostdin"));
+        StringBuilder graph = new StringBuilder();
+        int input = 0;
+        StringBuilder joined = new StringBuilder();
+        for (Project.Segment s : p.segments) {
+            cmd.addAll(List.of("-ss", Filters.number(s.in), "-t", Filters.number(s.out - s.in), "-i", s.file));
+            graph.append('[').append(input).append(":v]setpts=(PTS-STARTPTS)/").append(Filters.number(s.speed))
+                    .append(Filters.look(s.look))
+                    .append(",scale=").append(width).append(':').append(height)
+                    .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(':').append(height)
+                    .append(":(ow-iw)/2:(oh-ih)/2,fps=").append(p.fps).append(",setsar=1");
+            if (s.blur > 0) graph.append(",tmix=frames=").append(s.blur + 1);
+            double length = s.length();
+            if (s.transition == 1 && length > 1) {
+                graph.append(",fade=t=in:st=0:d=0.4,fade=t=out:st=").append(Filters.number(length - 0.4)).append(":d=0.4");
+            }
+            // Pad and trim so every part has exactly its timeline length.
+            graph.append(",tpad=stop_mode=clone:stop_duration=1,trim=duration=").append(Filters.number(length))
+                    .append(",setpts=PTS-STARTPTS[v").append(input).append("];");
+            joined.append("[v").append(input).append(']');
+            input++;
+        }
+        graph.append(joined).append("concat=n=").append(p.segments.size()).append(":v=1:a=0[video0]");
+        String video = "video0";
+        int layer = 0;
+
+        for (Project.Title t : p.titles) {
+            if (t.text.isBlank()) continue;
+            Path png = work.resolve("title" + layer + ".png");
+            TitleImage.write(t, width, height, png);
+            cmd.addAll(List.of("-i", png.toString()));
+            String next = "video" + ++layer;
+            graph.append(";[").append(video).append("][").append(input++).append(":v]overlay=0:0:enable='between(t,")
+                    .append(Filters.number(t.start)).append(',').append(Filters.number(t.end)).append(")'[")
+                    .append(next).append(']');
+            video = next;
+        }
+        if (!p.picture.isEmpty()) {
+            cmd.addAll(List.of("-i", p.picture));
+            String next = "video" + ++layer;
+            graph.append(";[").append(input++).append(":v]scale=").append(width / 6).append(":-2[pic];[")
+                    .append(video).append("][pic]overlay=W-w-W/40:H/40[").append(next).append(']');
+            video = next;
+        }
+        graph.append(";[").append(video).append("]format=yuv420p[vout]");
+
+        boolean audio = !p.music.isEmpty() || !p.sounds.isEmpty();
+        if (audio) {
+            StringBuilder mix = new StringBuilder("[quiet]");
+            int count = 1;
+            graph.append(";anullsrc=r=48000:cl=stereo,atrim=0:").append(Filters.number(total)).append("[quiet]");
+            if (!p.music.isEmpty()) {
+                cmd.addAll(List.of("-stream_loop", "-1", "-i", p.music));
+                graph.append(";[").append(input++).append(":a]atrim=0:").append(Filters.number(total))
+                        .append(",volume=").append(Filters.number(p.musicVolume / 100.0)).append("[music]");
+                mix.append("[music]");
+                count++;
+            }
+            for (int i = 0; i < p.sounds.size(); i++) {
+                Project.Sound s = p.sounds.get(i);
+                cmd.addAll(List.of("-i", s.file));
+                graph.append(";[").append(input++).append(":a]adelay=").append((long) (s.at * 1000)).append(":all=1[s")
+                        .append(i).append(']');
+                mix.append("[s").append(i).append(']');
+                count++;
+            }
+            graph.append(';').append(mix).append("amix=inputs=").append(count).append(":duration=first:normalize=0[aout]");
+        }
+
+        Path temp = work.resolve("export.part.mp4");
+        cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", "[vout]"));
+        if (audio) cmd.addAll(List.of("-map", "[aout]", "-c:a", "aac", "-b:a", "192k"));
+        cmd.addAll(List.of("-t", Filters.number(total), "-c:v", "libx264", "-preset", "veryfast",
+                "-crf", p.quality == 0 ? "27" : p.quality == 1 ? "21" : "17",
+                "-movflags", "+faststart", temp.toString()));
+        Files.createDirectories(output.toAbsolutePath().getParent());
+        Ffmpeg.run(cmd, work.resolve("export.log"));
+        Files.move(temp, output, StandardCopyOption.REPLACE_EXISTING);
+    }
+}

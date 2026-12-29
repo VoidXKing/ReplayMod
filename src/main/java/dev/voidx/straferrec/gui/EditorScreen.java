@@ -1,0 +1,432 @@
+package dev.voidx.straferrec.gui;
+
+import com.google.gson.Gson;
+import dev.voidx.straferrec.Library;
+import dev.voidx.straferrec.StraferRecClient;
+import dev.voidx.straferrec.media.Exporter;
+import dev.voidx.straferrec.media.Ffmpeg;
+import dev.voidx.straferrec.media.Project;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+import org.lwjgl.glfw.GLFW;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
+
+/** The video editor. */
+final class EditorScreen extends BaseScreen {
+    private static final Gson GSON = new Gson();
+    private static final String[] TABS = {"Clip", "Text", "Export"};
+    private static volatile String job = "";
+    private static volatile boolean busy;
+
+    private final Library.Clip clip;
+    private final VideoSurface video = new VideoSurface();
+    private final Deque<String> undo = new ArrayDeque<>();
+    private final Deque<String> redo = new ArrayDeque<>();
+    Project project;
+    double position;
+    double zoom = 1;
+    double cutFrom = -1;
+    int title = -1;
+    private int tab;
+    private Project.Segment copied;
+    private String ffmpeg;
+    private int playingIndex;
+    private String note = "Ready";
+
+    EditorScreen(Screen parent, Library.Clip clip) {
+        super("Editor", parent);
+        this.clip = clip;
+        project = Library.project(clip);
+    }
+
+    @Override
+    protected void init() {
+        if (ffmpeg == null) ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
+        // Top bar
+        int x = 84;
+        button(x, 4, 28, 18, "REC", () -> {
+            StraferRecClient.recorder.start();
+            if (minecraft.level != null) minecraft.setScreen(null);
+        });
+        button(x + 30, 4, 34, 18, () -> video.playing ? "Pause" : "Play", this::toggle);
+        button(x + 66, 4, 28, 18, "Stop", () -> seek(0));
+        button(x + 96, 4, 28, 18, "Shot", this::screenshot);
+        button(x + 130, 4, 30, 18, "Undo", () -> history(undo, redo));
+        button(x + 162, 4, 30, 18, "Redo", () -> history(redo, undo));
+        button(width - 118, 4, 30, 18, "Save", this::save);
+        button(width - 86, 4, 40, 18, "Export", this::export).selected(() -> true);
+        button(width - 44, 4, 12, 18, "?", () -> minecraft.setScreen(new HelpScreen(this)));
+        button(width - 30, 4, 12, 18, "S", () -> minecraft.setScreen(new SettingsScreen(this)));
+        button(width - 16, 4, 12, 18, "X", this::onClose);
+
+        // Tools
+        String[] names = {"Split", "Cut", "Copy", "Paste", "Del", "Merge", "Spd", "Vol", "Text", "Filter", "Fade", "Blur", "Logo"};
+        Runnable[] actions = {
+                () -> edit(() -> note = project.split(position) ? "Split" : "Move away from the edge first"),
+                this::cut,
+                () -> {
+                    copied = segment().copy();
+                    note = "Part copied";
+                },
+                () -> {
+                    if (copied == null) note = "Copy a part first";
+                    else edit(() -> project.segments.add(project.indexAt(position) + 1, copied.copy()));
+                },
+                () -> {
+                    if (project.segments.size() < 2) note = "Split first, then delete a part";
+                    else edit(() -> project.segments.remove(project.indexAt(position)));
+                },
+                this::merge,
+                () -> edit(() -> segment().speed = next(Project.SPEEDS, segment().speed)),
+                () -> edit(() -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25),
+                this::addText,
+                () -> edit(() -> segment().look = (segment().look + 1) % Project.LOOKS.length),
+                () -> edit(() -> segment().transition = (segment().transition + 1) % Project.TRANSITIONS.length),
+                () -> edit(() -> segment().blur = (segment().blur + 1) % 4),
+                this::picture,
+        };
+        for (int i = 0; i < names.length; i++) {
+            button(4 + (i % 2) * 37, 26 + (i / 2) * 17, 35, 15, names[i], actions[i]);
+        }
+
+        // Properties
+        int px = width - 108;
+        for (int i = 0; i < TABS.length; i++) {
+            int index = i;
+            button(px + i * 35, 26, 34, 14, TABS[i], () -> {
+                tab = index;
+                rebuildWidgets();
+            }).selected(() -> tab == index);
+        }
+        properties(px);
+
+        addRenderableWidget(new Timeline(this, 4, height - 72, width - 8));
+        int by = height - 16;
+        button(width - 204, by, 38, 14, "+BGM", () -> pickSound(true));
+        button(width - 164, by, 38, 14, "+SFX", () -> pickSound(false));
+        button(width - 124, by, 40, 14, "No snd", () -> edit(() -> {
+            project.music = "";
+            project.sounds.clear();
+        }));
+        button(width - 80, by, 24, 14, "Z+", () -> zoom = Math.min(16, zoom * 2));
+        button(width - 54, by, 24, 14, "Z-", () -> zoom = Math.max(1, zoom / 2));
+        button(width - 28, by, 24, 14, "Fit", () -> zoom = 1);
+        show();
+    }
+
+    private void properties(int px) {
+        if (tab == 0) {
+            row(px, 0, () -> "Speed " + segment().speed + "x", () -> segment().speed = next(Project.SPEEDS, segment().speed));
+            row(px, 1, () -> "Filter " + Project.LOOKS[segment().look % Project.LOOKS.length],
+                    () -> segment().look = (segment().look + 1) % Project.LOOKS.length);
+            row(px, 2, () -> "Fade " + (segment().transition == 0 ? "off" : "on"),
+                    () -> segment().transition = 1 - segment().transition);
+            row(px, 3, () -> "Motion blur " + segment().blur, () -> segment().blur = (segment().blur + 1) % 4);
+            row(px, 4, () -> "Music vol " + project.musicVolume + "%",
+                    () -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25);
+            row(px, 5, () -> project.picture.isEmpty() ? "No logo" : "Remove logo", () -> project.picture = "");
+        } else if (tab == 1) {
+            if (title < 0 || title >= project.titles.size()) {
+                button(px, 44, 104, 15, "Add text", this::addText);
+                return;
+            }
+            Project.Title t = project.titles.get(title);
+            EditBox box = new EditBox(font, px + 1, 44, 102, 15, Component.literal("Text"));
+            box.setMaxLength(60);
+            box.setValue(t.text);
+            box.setResponder(v -> project.titles.get(Math.min(title, project.titles.size() - 1)).text = v);
+            addRenderableWidget(box);
+            row(px, 1, () -> "Size " + new String[]{"", "S", "M", "L"}[t.size], () -> t.size = t.size % 3 + 1);
+            row(px, 2, () -> new String[]{"Top", "Middle", "Bottom"}[t.position], () -> t.position = (t.position + 1) % 3);
+            row(px, 3, () -> "Colour " + (t.color + 1), () -> t.color = (t.color + 1) % Project.COLORS.length);
+            row(px, 4, () -> "Starts here", () -> t.start = Math.min(position, t.end - 0.2));
+            row(px, 5, () -> "Ends here", () -> t.end = Math.max(position, t.start + 0.2));
+            row(px, 6, () -> "Remove text", () -> {
+                project.titles.remove(t);
+                title = project.titles.size() - 1;
+            });
+        } else {
+            row(px, 0, () -> "Size " + (project.height == 0 ? "original" : project.height + "p"),
+                    () -> project.height = project.height == 0 ? 720 : project.height == 720 ? 1080 : 0);
+            row(px, 1, () -> project.fps + " FPS", () -> project.fps = project.fps == 60 ? 30 : 60);
+            row(px, 2, () -> new String[]{"Small file", "Good quality", "Best quality"}[project.quality],
+                    () -> project.quality = (project.quality + 1) % 3);
+            EditBox box = new EditBox(font, px + 1, 95, 102, 15, Component.literal("Name"));
+            box.setMaxLength(60);
+            box.setValue(project.name);
+            box.setResponder(v -> project.name = v);
+            addRenderableWidget(box);
+        }
+    }
+
+    private void row(int x, int index, java.util.function.Supplier<String> label, Runnable change) {
+        button(x, 44 + index * 17, 104, 15, label, () -> edit(change));
+    }
+
+    private static double next(double[] values, double now) {
+        for (double v : values) if (v > now + 0.001) return v;
+        return values[0];
+    }
+
+    private Project.Segment segment() {
+        return project.segments.get(project.indexAt(position));
+    }
+
+    /** Every change goes through here so it can be undone. */
+    private void edit(Runnable change) {
+        undo.push(GSON.toJson(project));
+        if (undo.size() > 50) undo.removeLast();
+        redo.clear();
+        video.stop();
+        change.run();
+        position = Math.min(position, project.duration());
+        rebuildWidgets();
+    }
+
+    private void history(Deque<String> from, Deque<String> to) {
+        if (from.isEmpty()) {
+            note = "Nothing to undo or redo";
+            return;
+        }
+        video.stop();
+        to.push(GSON.toJson(project));
+        project = GSON.fromJson(from.pop(), Project.class);
+        position = Math.min(position, project.duration());
+        rebuildWidgets();
+    }
+
+    private void cut() {
+        if (cutFrom < 0) {
+            cutFrom = position;
+            note = "Now move to the end and press Cut again";
+            return;
+        }
+        double a = Math.min(cutFrom, position);
+        double b = Math.max(cutFrom, position);
+        cutFrom = -1;
+        edit(() -> {
+            note = project.cut(a, b) ? "Cut" : "Selection is too small or is the whole video";
+            position = a;
+        });
+    }
+
+    private void addText() {
+        edit(() -> {
+            Project.Title t = new Project.Title();
+            t.start = Math.max(0, Math.min(position, project.duration() - 0.5));
+            t.end = Math.min(project.duration(), t.start + 3);
+            project.titles.add(t);
+            title = project.titles.size() - 1;
+            tab = 1;
+        });
+    }
+
+    private void merge() {
+        video.stop();
+        minecraft.setScreen(new PickerScreen(this, "Add a video", () -> Library.list().stream().filter(c -> !c.trashed)
+                .map(c -> new PickerScreen.Item(c.name.isBlank() ? c.id : c.name, c.id)).collect(Collectors.toList()),
+                item -> Library.list().stream().filter(c -> c.id.equals(item.path)).findFirst().ifPresent(c -> {
+                    undo.push(GSON.toJson(project));
+                    project.segments.add(new Project.Segment(c.video().toString(), 0, c.seconds));
+                })));
+    }
+
+    private void picture() {
+        pick("Choose a logo (PNG or JPG)", new String[]{".png", ".jpg", ".jpeg"}, path -> project.picture = path);
+    }
+
+    private void pickSound(boolean music) {
+        double at = position;
+        pick(music ? "Choose music" : "Choose a sound", new String[]{".mp3", ".wav", ".ogg", ".m4a"}, path -> {
+            if (music) project.music = path;
+            else project.sounds.add(new Project.Sound(path, at));
+        });
+    }
+
+    private void pick(String heading, String[] endings, java.util.function.Consumer<String> use) {
+        video.stop();
+        minecraft.setScreen(new PickerScreen(this, heading, () -> {
+            List<Path> files = Library.media(endings);
+            return files.stream().map(p -> new PickerScreen.Item(p.getFileName().toString(), p.toString()))
+                    .collect(Collectors.toList());
+        }, item -> {
+            undo.push(GSON.toJson(project));
+            use.accept(item.path);
+        }));
+    }
+
+    /** Shows the picture at the red line. */
+    private void show() {
+        if (project.segments.isEmpty()) return;
+        boolean playing = video.playing;
+        playingIndex = project.indexAt(position);
+        Project.Segment s = project.segments.get(playingIndex);
+        double source = Math.min(project.sourceTime(playingIndex, position), Math.max(s.in, s.out - 0.05));
+        video.open(ffmpeg, Path.of(s.file), source, s.speed, s.look);
+        video.playing = playing;
+    }
+
+    void seek(double to) {
+        video.playing = false;
+        position = Math.max(0, Math.min(project.duration(), to));
+        show();
+    }
+
+    private void toggle() {
+        if (video.playing) {
+            video.playing = false;
+            return;
+        }
+        if (position >= project.duration() - 0.1) position = 0;
+        show();
+        video.playing = true;
+    }
+
+    private void advance() {
+        if (!video.playing) return;
+        Project.Segment s = project.segments.get(playingIndex);
+        double source = video.position();
+        position = project.startOf(playingIndex) + Math.max(0, source - s.in) / s.speed;
+        if (source >= s.out - 0.03 || video.finished()) {
+            if (playingIndex + 1 >= project.segments.size()) {
+                position = project.duration();
+                video.playing = false;
+            } else {
+                position = project.startOf(playingIndex + 1) + 0.001;
+                show();
+                video.playing = true;
+            }
+        }
+    }
+
+    private void save() {
+        try {
+            Files.writeString(clip.project(), GSON.toJson(project));
+            note = "Project saved";
+        } catch (IOException e) {
+            StraferRecClient.LOG.error("Could not save project", e);
+            note = "Could not save project";
+        }
+    }
+
+    private void screenshot() {
+        if (ffmpeg == null) return;
+        int i = project.indexAt(position);
+        String file = project.segments.get(i).file;
+        double source = project.sourceTime(i, position);
+        Path target = Library.SHOTS.resolve(Library.newId() + ".png");
+        String tool = ffmpeg;
+        CompletableFuture.runAsync(() -> {
+            try {
+                Library.folders();
+                Ffmpeg.run(List.of(tool, "-y", "-nostdin", "-ss", Double.toString(source), "-i", file,
+                        "-frames:v", "1", target.toString()), Library.WORK.resolve("shot.log"));
+                job = "Screenshot saved";
+            } catch (IOException e) {
+                StraferRecClient.LOG.error("Screenshot failed", e);
+                job = "Screenshot failed";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private void export() {
+        if (ffmpeg == null) {
+            note = "FFmpeg is missing";
+            return;
+        }
+        if (busy) return;
+        save();
+        busy = true;
+        job = "Exporting video...";
+        String tool = ffmpeg;
+        Project copy = GSON.fromJson(GSON.toJson(project), Project.class);
+        Library.Clip out = new Library.Clip();
+        out.id = Library.newId();
+        out.name = copy.name;
+        out.created = System.currentTimeMillis();
+        out.seconds = copy.duration();
+        out.width = copy.height == 0 ? clip.width : copy.height * 16 / 9;
+        out.height = copy.height == 0 ? clip.height : copy.height;
+        Thread thread = new Thread(() -> {
+            try {
+                Exporter.export(tool, copy, clip.width, clip.height, Library.WORK.resolve(out.id), out.video());
+                Ffmpeg.thumbnail(tool, out.video(), out.thumb(), out.seconds / 3, Library.WORK.resolve("thumb.log"));
+                Library.save(out);
+                job = "Export finished. It is in your video list.";
+            } catch (IOException e) {
+                StraferRecClient.LOG.error("Export failed", e);
+                job = e.getMessage();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                busy = false;
+            }
+        }, "strafer-rec-export");
+        thread.start();
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (getFocused() instanceof EditBox) return super.keyPressed(event);
+        boolean ctrl = (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0;
+        int key = event.key();
+        if (key == GLFW.GLFW_KEY_SPACE) toggle();
+        else if (key == GLFW.GLFW_KEY_LEFT) seek(position - 1);
+        else if (key == GLFW.GLFW_KEY_RIGHT) seek(position + 1);
+        else if (ctrl && key == GLFW.GLFW_KEY_Z) history(undo, redo);
+        else if (ctrl && key == GLFW.GLFW_KEY_Y) history(redo, undo);
+        else if (ctrl && key == GLFW.GLFW_KEY_S) save();
+        else return super.keyPressed(event);
+        return true;
+    }
+
+    @Override
+    protected void frame(GuiGraphics g) {
+        Ui.panel(g, 1, 1, width - 2, height - 2);
+        Ui.icon(g, 4, 3, 19);
+        g.drawString(font, "Strafer", 26, 4, Ui.ACCENT);
+        g.drawString(font, "Editor", 26, 14, Ui.TEXT);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        advance();
+        super.render(g, mouseX, mouseY, delta);
+        int[] r = video.render(g, 80, 26, width - 192, height - 100);
+        for (Project.Title t : project.titles) {
+            if (position >= t.start && position <= t.end) {
+                int y = r[1] + (t.position == 0 ? r[3] / 12 : t.position == 1 ? r[3] / 2 - 4 : r[3] * 10 / 12);
+                g.drawCenteredString(font, t.text, r[0] + r[2] / 2, y, 0xFF000000 | Project.COLORS[t.color]);
+            }
+        }
+        g.drawString(font, Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
+        String status = ffmpeg == null ? "FFmpeg is missing: winget install Gyan.FFmpeg"
+                : busy || !job.isEmpty() ? job : note;
+        g.drawString(font, Ui.fit(font, status, width - 214), 6, height - 13, Ui.MUTED);
+    }
+
+    @Override
+    public void removed() {
+        video.release();
+    }
+
+    @Override
+    public void onClose() {
+        save();
+        if (!busy) job = "";
+        super.onClose();
+    }
+}

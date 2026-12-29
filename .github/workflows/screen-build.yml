@@ -1,0 +1,33 @@
+name: Strafer REC screen build
+on:
+  push:
+    branches: [strafer-screen]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew clean build --stacktrace 2>&1 | tee build.log
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: strafer-rec-screen
+          path: build/libs/*.jar
+      - name: Publish build log
+        if: always()
+        run: |
+          mkdir -p /tmp/log && tail -n 600 build.log > /tmp/log/build.log
+          echo "${{ job.status }} ${{ github.sha }}" > /tmp/log/status.txt
+          cd /tmp/log && git init -q && git checkout -q -b ci-logs && git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs
