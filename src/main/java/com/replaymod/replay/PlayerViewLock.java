@@ -59,7 +59,7 @@ class PlayerViewLock extends EventRegistrations {
         ReplayFile file = handler.getReplayFile();
         try {
             synchronized (file) {
-                com.google.common.base.Optional<InputStream> in = file.get("strafer_views.txt");
+                var in = file.get("strafer_views.txt");
                 if (!in.isPresent()) return;
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(in.get(), StandardCharsets.UTF_8))) {
                     for (String line; (line = reader.readLine()) != null; ) {
