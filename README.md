@@ -1,6 +1,6 @@
 # Strafer REC (by VoidX)
 
-Screen recorder, video player and editor inside Minecraft 1.21.11 (Fabric, Java 21).
+Video recorder, player and editor inside Minecraft 1.21.11 (Fabric, Java 21).
 
 - F8 record / stop, R videos, or "Video Viewer" on the main and pause menu.
 - Records what is on screen. Videos are MP4 in `strafer_rec/videos`.

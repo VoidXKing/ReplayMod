@@ -3,7 +3,7 @@
   "id": "strafer_rec",
   "version": "${version}",
   "name": "Strafer REC",
-  "description": "In-game screen recorder, video player and editor.",
+  "description": "In-game video recorder, player and editor.",
   "authors": ["VoidX"],
   "license": "All-Rights-Reserved",
   "icon": "assets/strafer_rec/icon.png",
