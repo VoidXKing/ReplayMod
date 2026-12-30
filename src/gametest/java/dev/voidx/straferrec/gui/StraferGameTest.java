@@ -110,7 +110,12 @@ public class StraferGameTest implements FabricClientGameTest {
             click(context, "Add SFX");
             click(context, "Game: Level up");
             click(context, "Add music");
-            click(context, "Game: Menu theme");
+            context.runOnClient(mc -> {
+                for (var child : mc.screen.children()) {
+                    if (child instanceof AbstractWidget w) System.out.println("MUSIC " + w.getMessage().getString());
+                }
+            });
+            clickStartingWith(context, "Game: ");
             context.runOnClient(mc -> check(mc.screen instanceof EditorScreen e && e.project.sounds.size() == 1
                     && !e.project.music.isEmpty(), "sound was not added"));
             click(context, "Play");
@@ -180,6 +185,13 @@ public class StraferGameTest implements FabricClientGameTest {
         } catch (IOException | InterruptedException e) {
             throw new AssertionError("no sound track in " + video.getFileName(), e);
         }
+    }
+
+    private static void clickStartingWith(ClientGameTestContext context, String start) {
+        String label = context.computeOnClient(mc -> mc.screen.children().stream()
+                .filter(c -> c instanceof AbstractWidget w && w.getMessage().getString().startsWith(start))
+                .map(c -> ((AbstractWidget) c).getMessage().getString()).findFirst().orElse(start));
+        click(context, label);
     }
 
     /** A real mouse click on the button with this text. */

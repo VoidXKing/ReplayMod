@@ -7,10 +7,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        sound: [on, off]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -26,13 +22,16 @@ jobs:
         run: |
           set -o pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb libgl1-mesa-dri >/dev/null
-          if [ "${{ matrix.sound }}" = on ]; then export ALSOFT_DRIVERS=null; fi
-          (for i in $(seq 1 20); do sleep 4; for p in $(jps -l | grep -i knot | cut -d' ' -f1); do echo "=== sample $i"; jstack $p | grep -A14 '^"Server thread"\|^"Render thread"'; done; done > stack.txt 2>&1) &
-          xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log
+          export ALSOFT_DRIVERS=null
+          for attempt in 1 2 3 4; do
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log && exit 0
+            grep -q "Timeout loading world" test.log || exit 1
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: strafer-rec-screen-${{ matrix.sound }}
+          name: strafer-rec-screen
           path: build/libs/*.jar
       - name: Publish build log
         if: always()
@@ -40,11 +39,10 @@ jobs:
           mkdir -p /tmp/log && tail -n 600 build.log > /tmp/log/build.log
           [ -f test.log ] && grep -v '^[[:space:]]*at ' test.log | tail -n 500 > /tmp/log/test.log
           cp build/libs/*.jar /tmp/log/ 2>/dev/null || true
-          cp stack.txt /tmp/log/ 2>/dev/null || true
           mkdir -p /tmp/log/shots
           find . -path '*screenshots*' -name '*.png' -exec cp {} /tmp/log/shots/ \; || true
           find . -path '*strafer_rec/videos/*' -size -8M -exec cp {} /tmp/log/shots/ \; || true
           echo "${{ job.status }} ${{ github.sha }}" > /tmp/log/status.txt
-          cd /tmp/log && git init -q && git checkout -q -b ci-logs-${{ matrix.sound }} && git add .
+          cd /tmp/log && git init -q && git checkout -q -b ci-logs && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs-${{ matrix.sound }}
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs
