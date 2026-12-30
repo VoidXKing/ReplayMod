@@ -30,6 +30,7 @@ public final class Ffmpeg {
 
     /** Uses the configured path, else looks where winget installs FFmpeg. */
     public static String locate(String configured) {
+        if ("none".equals(configured)) return null; // light mode on purpose
         if (configured != null && !configured.isBlank() && works(configured)) return configured;
         if (works("ffmpeg")) return "ffmpeg";
         String local = System.getenv("LOCALAPPDATA");

@@ -12,8 +12,8 @@ final class HelpScreen extends BaseScreen {
             "Merge: add another video at the end.",
             "Speed, Volume, Filter, Trans, Effect: change that part.",
             "Text: adds text for 3 seconds. Edit it on the right.",
-            "Logo: picture in the corner.  Music volume: Clip tab.",
-            "+BGM / +SFX / Logo use files from the media folder.",
+            "Shader: glow, night, golden and other looks.",
+            "SFX tab: add, move, volume. Files or game sounds.",
             "Ctrl+Z undo, Ctrl+Y redo, Ctrl+S save.",
             "Export makes a new MP4. Size/FPS are in the Video tab.",
     };

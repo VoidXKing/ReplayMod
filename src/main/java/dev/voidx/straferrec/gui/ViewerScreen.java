@@ -107,7 +107,13 @@ public final class ViewerScreen extends BaseScreen {
                 button(x + 113, y, 54, h, "Delete", () -> deleteForever(c));
             } else {
                 button(x, y, 30, h, "Play", () -> minecraft.setScreen(new PlayerScreen(this, c)));
-                button(x + 32, y, 30, h, "Edit", () -> minecraft.setScreen(new EditorScreen(this, c)));
+                button(x + 32, y, 30, h, "Edit", () -> {
+                    if (Ffmpeg.locate(StraferRecClient.settings.ffmpegPath) == null) {
+                        StraferRecClient.recorder.say("Editing needs FFmpeg (PC only)");
+                    } else {
+                        minecraft.setScreen(new EditorScreen(this, c));
+                    }
+                });
                 button(x + 64, y, 46, h, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
                     c.name = v;
                     Library.save(c);

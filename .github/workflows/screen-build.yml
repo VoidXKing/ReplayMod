@@ -22,6 +22,7 @@ jobs:
         run: |
           set -o pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb libgl1-mesa-dri >/dev/null
+          export ALSOFT_DRIVERS=null
           for attempt in 1 2 3; do
             xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log && exit 0
             grep -q "Timeout loading world" test.log || exit 1
@@ -40,7 +41,7 @@ jobs:
           cp build/libs/*.jar /tmp/log/ 2>/dev/null || true
           mkdir -p /tmp/log/shots
           find . -path '*screenshots*' -name '*.png' -exec cp {} /tmp/log/shots/ \; || true
-          find . -path '*strafer_rec/videos/*' -exec cp {} /tmp/log/shots/ \; || true
+          find . -path '*strafer_rec/videos/*' -size -8M -exec cp {} /tmp/log/shots/ \; || true
           echo "${{ job.status }} ${{ github.sha }}" > /tmp/log/status.txt
           cd /tmp/log && git init -q && git checkout -q -b ci-logs && git add .
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log"

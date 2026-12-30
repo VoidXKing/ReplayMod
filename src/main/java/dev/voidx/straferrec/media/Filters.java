@@ -17,6 +17,27 @@ final class Filters {
         };
     }
 
+    /** Picture effects in the style of shader packs. The tag keeps labels unique. */
+    static String shader(int shader, int tag) {
+        return switch (shader) {
+            case 1 -> glow(tag, 12, 0.6);
+            case 2 -> glow(tag, 24, 0.45) + ",eq=saturation=1.2:gamma=1.08";
+            case 3 -> ",vignette=PI/4";
+            case 4 -> ",unsharp=5:5:1.0,eq=contrast=1.08:saturation=1.15";
+            case 5 -> ",eq=brightness=-0.08:saturation=0.7,colorbalance=rs=-0.15:bs=0.2:rm=-0.1:bm=0.15,vignette=PI/4";
+            case 6 -> ",colorbalance=rs=0.12:rm=0.1:bm=-0.12:rh=0.05,eq=saturation=1.2:gamma=1.05";
+            default -> "";
+        };
+    }
+
+    private static String glow(int tag, int blur, double strength) {
+        String a = "[ga" + tag + "]";
+        String b = "[gb" + tag + "]";
+        String c = "[gc" + tag + "]";
+        return ",format=gbrp,split" + a + b + ";" + b + "gblur=sigma=" + blur + c + ";" + a + c
+                + "blend=all_mode=screen:all_opacity=" + number(strength) + ",format=yuv420p";
+    }
+
     static String number(double value) {
         return String.format(Locale.ROOT, "%.3f", value);
     }

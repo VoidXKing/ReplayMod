@@ -36,7 +36,7 @@ public final class Exporter {
         for (Project.Segment s : p.segments) {
             cmd.addAll(List.of("-ss", Filters.number(s.in), "-t", Filters.number(s.out - s.in), "-i", s.file));
             graph.append('[').append(input).append(":v]setpts=(PTS-STARTPTS)/").append(Filters.number(s.speed))
-                    .append(Filters.look(s.look))
+                    .append(Filters.look(s.look)).append(Filters.shader(s.shader, input))
                     .append(",scale=").append(width).append(':').append(height)
                     .append(":force_original_aspect_ratio=decrease,pad=").append(width).append(':').append(height)
                     .append(":(ow-iw)/2:(oh-ih)/2,fps=").append(p.fps).append(",setsar=1");
@@ -54,15 +54,7 @@ public final class Exporter {
                     .append(",setpts=PTS-STARTPTS[v").append(input).append("];");
             joined.append("[v").append(input).append(']');
             if (ownSound) {
-                if (hasSound.get(s.file)) {
-                    graph.append('[').append(input).append(":a]asetpts=PTS-STARTPTS").append(tempo(s.speed))
-                            .append(",volume=").append(Filters.number(s.volume / 100.0))
-                            .append(",aresample=48000,aformat=channel_layouts=stereo,apad");
-                } else {
-                    graph.append("anullsrc=r=48000:cl=stereo");
-                }
-                graph.append(",atrim=duration=").append(Filters.number(length)).append(",asetpts=PTS-STARTPTS[a")
-                        .append(input).append("];");
+                clipSound(graph, s, input, hasSound.get(s.file));
                 joined.append("[a").append(input).append(']');
             }
             input++;
@@ -92,31 +84,7 @@ public final class Exporter {
         graph.append(";[").append(video).append("]format=yuv420p[vout]");
 
         boolean audio = ownSound || !p.music.isEmpty() || !p.sounds.isEmpty();
-        if (audio) {
-            StringBuilder mix = new StringBuilder("[quiet]");
-            int count = 1;
-            if (ownSound) {
-                mix.append("[own]");
-                count++;
-            }
-            graph.append(";anullsrc=r=48000:cl=stereo,atrim=0:").append(Filters.number(total)).append("[quiet]");
-            if (!p.music.isEmpty()) {
-                cmd.addAll(List.of("-stream_loop", "-1", "-i", p.music));
-                graph.append(";[").append(input++).append(":a]atrim=0:").append(Filters.number(total))
-                        .append(",volume=").append(Filters.number(p.musicVolume / 100.0)).append("[music]");
-                mix.append("[music]");
-                count++;
-            }
-            for (int i = 0; i < p.sounds.size(); i++) {
-                Project.Sound s = p.sounds.get(i);
-                cmd.addAll(List.of("-i", s.file));
-                graph.append(";[").append(input++).append(":a]adelay=").append((long) (s.at * 1000)).append(":all=1[s")
-                        .append(i).append(']');
-                mix.append("[s").append(i).append(']');
-                count++;
-            }
-            graph.append(';').append(mix).append("amix=inputs=").append(count).append(":duration=first:normalize=0[aout]");
-        }
+        if (audio) mix(p, cmd, graph, input, ownSound);
 
         Path temp = work.resolve("export.part.mp4");
         cmd.addAll(List.of("-filter_complex", graph.toString(), "-map", "[vout]"));
@@ -127,6 +95,75 @@ public final class Exporter {
         Files.createDirectories(output.toAbsolutePath().getParent());
         Ffmpeg.run(cmd, work.resolve("export.log"));
         Files.move(temp, output, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static void clipSound(StringBuilder graph, Project.Segment s, int input, boolean has) {
+        if (has) {
+            graph.append('[').append(input).append(":a]asetpts=PTS-STARTPTS").append(tempo(s.speed))
+                    .append(",volume=").append(Filters.number(s.volume / 100.0))
+                    .append(",aresample=48000,aformat=channel_layouts=stereo,apad");
+        } else {
+            graph.append("anullsrc=r=48000:cl=stereo");
+        }
+        graph.append(",atrim=duration=").append(Filters.number(s.length())).append(",asetpts=PTS-STARTPTS[a")
+                .append(input).append("];");
+    }
+
+    /** Adds music and sound effects and leaves the result in [aout]. */
+    private static void mix(Project p, List<String> cmd, StringBuilder graph, int input, boolean ownSound) {
+        double total = p.duration();
+        StringBuilder mix = new StringBuilder("[quiet]");
+        int count = 1;
+        if (ownSound) {
+            mix.append("[own]");
+            count++;
+        }
+        graph.append(";anullsrc=r=48000:cl=stereo,atrim=0:").append(Filters.number(total)).append("[quiet]");
+        if (!p.music.isEmpty()) {
+            cmd.addAll(List.of("-stream_loop", "-1", "-i", p.music));
+            graph.append(";[").append(input++).append(":a]atrim=0:").append(Filters.number(total))
+                    .append(",volume=").append(Filters.number(p.musicVolume / 100.0)).append("[music]");
+            mix.append("[music]");
+            count++;
+        }
+        for (int i = 0; i < p.sounds.size(); i++) {
+            Project.Sound s = p.sounds.get(i);
+            cmd.addAll(List.of("-i", s.file));
+            graph.append(";[").append(input++).append(":a]volume=").append(Filters.number(s.volume / 100.0))
+                    .append(",adelay=").append((long) (s.at * 1000)).append(":all=1[s").append(i).append(']');
+            mix.append("[s").append(i).append(']');
+            count++;
+        }
+        graph.append(';').append(mix).append("amix=inputs=").append(count).append(":duration=first:normalize=0[aout]");
+    }
+
+    /** Only the sound of an edit, for the editor preview. False when the edit is silent. */
+    public static boolean audio(String ffmpeg, Project p, Path work, Path wav) throws IOException, InterruptedException {
+        Files.createDirectories(work);
+        Map<String, Boolean> hasSound = new HashMap<>();
+        for (Project.Segment s : p.segments) {
+            if (!hasSound.containsKey(s.file)) hasSound.put(s.file, Ffmpeg.probe(ffmpeg, Path.of(s.file)).audio);
+        }
+        boolean ownSound = hasSound.containsValue(true);
+        if (!ownSound && p.music.isEmpty() && p.sounds.isEmpty()) return false;
+        List<String> cmd = new ArrayList<>(List.of(ffmpeg, "-y", "-nostdin"));
+        StringBuilder graph = new StringBuilder();
+        StringBuilder joined = new StringBuilder();
+        int input = 0;
+        if (ownSound) {
+            for (Project.Segment s : p.segments) {
+                cmd.addAll(List.of("-ss", Filters.number(s.in), "-t", Filters.number(s.out - s.in), "-i", s.file));
+                clipSound(graph, s, input, hasSound.get(s.file));
+                joined.append("[a").append(input++).append(']');
+            }
+            graph.append(joined).append("concat=n=").append(input).append(":v=0:a=1[own]");
+        }
+        mix(p, cmd, graph, input, ownSound);
+        String filter = graph.charAt(0) == ';' ? graph.substring(1) : graph.toString();
+        cmd.addAll(List.of("-filter_complex", filter, "-map", "[aout]",
+                "-t", Filters.number(p.duration()), wav.toString()));
+        Ffmpeg.run(cmd, work.resolve("preview.log"));
+        return true;
     }
 
     /** atempo only accepts 0.5 to 2 per step. */

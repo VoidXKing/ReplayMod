@@ -17,8 +17,8 @@ public final class FrameStream implements AutoCloseable {
     private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
     private volatile boolean ended;
 
-    public FrameStream(String ffmpeg, Path file, double start, double speed, int look) throws IOException {
-        String filter = "setpts=(PTS-STARTPTS)/" + Filters.number(speed) + Filters.look(look)
+    public FrameStream(String ffmpeg, Path file, double start, double speed, int look, int shader) throws IOException {
+        String filter = "setpts=(PTS-STARTPTS)/" + Filters.number(speed) + Filters.look(look) + Filters.shader(shader, 0)
                 + ",scale=" + WIDTH + ":" + HEIGHT + ":force_original_aspect_ratio=decrease,pad="
                 + WIDTH + ":" + HEIGHT + ":(ow-iw)/2:(oh-ih)/2,fps=" + FPS;
         process = new ProcessBuilder(ffmpeg, "-nostdin", "-loglevel", "quiet", "-ss", Filters.number(start),

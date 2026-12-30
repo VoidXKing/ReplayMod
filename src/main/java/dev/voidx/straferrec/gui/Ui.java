@@ -50,9 +50,10 @@ public final class Ui {
         Font font = Minecraft.getInstance().font;
         String text = "";
         if (r.isArmed()) text = "Starting in " + r.startsIn();
+        else if (r.isPaused()) text = "Paused: window size changed";
         else if (r.isRecording()) {
             if (StraferRecClient.settings.indicator) {
-                long s = r.elapsedSeconds();
+                long s = (long) r.seconds();
                 text = String.format("%02d:%02d", s / 60, s % 60);
             }
         } else if (r.isSaving()) text = "Saving video" + ".".repeat((int) (System.currentTimeMillis() / 300 % 4));

@@ -6,6 +6,7 @@ import java.util.List;
 /** An edit: video segments plus text, sounds, music and a picture. Plain Java. */
 public final class Project {
     public static final String[] LOOKS = {"None", "Cinematic", "Vivid", "Warm", "Cold", "B&W", "Sepia"};
+    public static final String[] SHADERS = {"Off", "Bloom", "Dreamy", "Vignette", "Sharp", "Night", "Golden"};
     public static final String[] TRANSITIONS = {"None", "Fade"};
     public static final double[] SPEEDS = {0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4};
 
@@ -15,6 +16,7 @@ public final class Project {
         public double out;
         public double speed = 1;
         public int look;
+        public int shader;
         public int transition;
         public int blur;
         public int volume = 100;
@@ -36,6 +38,7 @@ public final class Project {
             Segment s = new Segment(file, in, out);
             s.speed = speed;
             s.look = look;
+            s.shader = shader;
             s.transition = transition;
             s.blur = blur;
             s.volume = volume;
@@ -61,6 +64,7 @@ public final class Project {
     public static final class Sound {
         public String file;
         public double at;
+        public int volume = 100;
 
         public Sound() {}
 

@@ -11,12 +11,15 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -25,7 +28,7 @@ import java.util.stream.Collectors;
 /** The video editor. */
 final class EditorScreen extends BaseScreen {
     private static final Gson GSON = new Gson();
-    private static final String[] TABS = {"Clip", "Text", "Video"};
+    private static final String[] TABS = {"Clip", "Text", "SFX", "Video"};
     private static volatile String job = "";
     private static volatile boolean busy;
 
@@ -43,6 +46,13 @@ final class EditorScreen extends BaseScreen {
     private String ffmpeg;
     private int playingIndex;
     private String note = "Ready";
+    private AudioPlayer sound;
+    private volatile String previewKey = "";
+    private volatile boolean previewReady;
+    private volatile boolean previewBuilding;
+    private boolean previewSilent;
+    private int selected;
+    private static final Path PREVIEW = Library.WORK.resolve("preview.wav");
 
     EditorScreen(Screen parent, Library.Clip clip) {
         super("Editor", parent);
@@ -79,7 +89,7 @@ final class EditorScreen extends BaseScreen {
         }
 
         // Tools
-        String[] names = {"Cut", "Copy", "Paste", "Delete", "Split", "Merge", "Speed", "Volume", "Text", "Filter", "Trans", "Effect", "Logo"};
+        String[] names = {"Cut", "Copy", "Paste", "Delete", "Split", "Merge", "Speed", "Volume", "Text", "Filter", "Trans", "Effect", "Logo", "Shader"};
         Runnable[] actions = {
                 this::cut,
                 () -> {
@@ -103,6 +113,7 @@ final class EditorScreen extends BaseScreen {
                 () -> edit(() -> segment().transition = (segment().transition + 1) % Project.TRANSITIONS.length),
                 () -> edit(() -> segment().blur = (segment().blur + 1) % 4),
                 this::picture,
+                () -> edit(() -> segment().shader = (segment().shader + 1) % Project.SHADERS.length),
         };
         for (int i = 0; i < names.length; i++) {
             button(3 + (i % 2) * 39, 26 + (i / 2) * 17, 38, 15, names[i], actions[i]);
@@ -112,7 +123,7 @@ final class EditorScreen extends BaseScreen {
         int px = width - 108;
         for (int i = 0; i < TABS.length; i++) {
             int index = i;
-            button(px + i * 35, 26, 34, 14, TABS[i], () -> {
+            button(px + i * 26, 26, 25, 14, TABS[i], () -> {
                 tab = index;
                 rebuildWidgets();
             }).selected(() -> tab == index);
@@ -142,11 +153,13 @@ final class EditorScreen extends BaseScreen {
                     () -> segment().opacity = segment().opacity <= 25 ? 100 : segment().opacity - 25);
             row(px, 3, () -> "Filter " + Project.LOOKS[segment().look % Project.LOOKS.length],
                     () -> segment().look = (segment().look + 1) % Project.LOOKS.length);
-            row(px, 4, () -> "Fade " + (segment().transition == 0 ? "off" : "on"),
+            row(px, 4, () -> "Shader " + Project.SHADERS[segment().shader % Project.SHADERS.length],
+                    () -> segment().shader = (segment().shader + 1) % Project.SHADERS.length);
+            row(px, 5, () -> "Fade " + (segment().transition == 0 ? "off" : "on"),
                     () -> segment().transition = 1 - segment().transition);
-            row(px, 5, () -> "Motion blur " + segment().blur, () -> segment().blur = (segment().blur + 1) % 4);
-            row(px, 6, () -> "Music vol " + project.musicVolume + "%",
-                    () -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25);
+            row(px, 6, () -> "Motion blur " + segment().blur, () -> segment().blur = (segment().blur + 1) % 4);
+        } else if (tab == 2) {
+            soundRows(px);
         } else if (tab == 1) {
             if (title < 0 || title >= project.titles.size()) {
                 button(px, 44, 104, 15, "Add text", this::addText);
@@ -188,6 +201,25 @@ final class EditorScreen extends BaseScreen {
         return Math.min(17, (height - 118) / 8);
     }
 
+    private void soundRows(int px) {
+        selected = Math.max(0, Math.min(selected, project.sounds.size() - 1));
+        button(px, 44, 104, rowStep() - 2, "Add SFX", () -> pickSound(false));
+        if (!project.sounds.isEmpty()) {
+            Project.Sound s = project.sounds.get(selected);
+            row(px, 1, () -> "SFX " + (selected + 1) + "/" + project.sounds.size(),
+                    () -> selected = (selected + 1) % project.sounds.size());
+            row(px, 2, () -> "Move to line", () -> s.at = position);
+            row(px, 3, () -> "SFX vol " + s.volume + "%", () -> s.volume = s.volume >= 200 ? 25 : s.volume + 25);
+            row(px, 4, () -> "Remove SFX", () -> project.sounds.remove(s));
+        }
+        button(px, 44 + 5 * rowStep(), 104, rowStep() - 2, "Add music", () -> pickSound(true));
+        if (!project.music.isEmpty()) {
+            row(px, 6, () -> "Music vol " + project.musicVolume + "%",
+                    () -> project.musicVolume = project.musicVolume >= 200 ? 0 : project.musicVolume + 25);
+            row(px, 7, () -> "Remove music", () -> project.music = "");
+        }
+    }
+
     private void row(int x, int index, java.util.function.Supplier<String> label, Runnable change) {
         button(x, 44 + index * rowStep(), 104, rowStep() - 2, label, () -> edit(change));
     }
@@ -203,6 +235,7 @@ final class EditorScreen extends BaseScreen {
 
     /** Every change goes through here so it can be undone. */
     private void edit(Runnable change) {
+        stopSound();
         undo.push(GSON.toJson(project));
         if (undo.size() > 50) undo.removeLast();
         redo.clear();
@@ -267,12 +300,101 @@ final class EditorScreen extends BaseScreen {
         pick("Choose a logo (PNG or JPG)", new String[]{".png", ".jpg", ".jpeg"}, path -> project.picture = path);
     }
 
+    /** Sounds that come with the game, offered next to the user's own files. */
+    private static final String[][] GAME_MUSIC = {{"Menu theme", "music/menu/menu1"}, {"Calm", "music/game/calm1"},
+            {"Cat disc", "records/cat"}, {"Pigstep disc", "records/pigstep"}, {"Otherside disc", "records/otherside"}};
+    private static final String[][] GAME_SFX = {{"Level up", "random/levelup"}, {"XP orb", "random/orb"},
+            {"Explosion", "random/explode1"}, {"Click", "random/click"}, {"Bow", "random/bow"},
+            {"Anvil", "random/anvil_land"}, {"Thunder", "ambient/weather/thunder1"},
+            {"Firework", "fireworks/launch1"}, {"Dragon", "mob/enderdragon/growl1"}, {"Glass", "random/glass1"}};
+
     private void pickSound(boolean music) {
         double at = position;
-        pick(music ? "Choose music" : "Choose a sound", new String[]{".mp3", ".wav", ".ogg", ".m4a"}, path -> {
-            if (music) project.music = path;
-            else project.sounds.add(new Project.Sound(path, at));
-        });
+        video.stop();
+        stopSound();
+        minecraft.setScreen(new PickerScreen(this, music ? "Choose music" : "Choose a sound effect", () -> {
+            List<PickerScreen.Item> items = new ArrayList<>();
+            for (Path p : Library.media(".mp3", ".wav", ".ogg", ".m4a")) {
+                items.add(new PickerScreen.Item(p.getFileName().toString(), p.toString()));
+            }
+            for (String[] sound : music ? GAME_MUSIC : GAME_SFX) {
+                Identifier id = Identifier.withDefaultNamespace("sounds/" + sound[1] + ".ogg");
+                if (minecraft.getResourceManager().getResource(id).isPresent()) {
+                    items.add(new PickerScreen.Item("Game: " + sound[0], "game:" + sound[1]));
+                }
+            }
+            return items;
+        }, item -> {
+            String path = item.path.startsWith("game:") ? extract(item.path.substring(5)) : item.path;
+            if (path == null) return;
+            undo.push(GSON.toJson(project));
+            redo.clear();
+            if (music) {
+                project.music = path;
+            } else {
+                project.sounds.add(new Project.Sound(path, at));
+                selected = project.sounds.size() - 1;
+            }
+            tab = 2;
+            autoSave();
+        }));
+    }
+
+    private String extract(String name) {
+        Path file = Library.MEDIA.resolve("game").resolve(name.replace('/', '_') + ".ogg");
+        try {
+            Files.createDirectories(file.getParent());
+            if (!Files.exists(file)) {
+                try (InputStream in = minecraft.getResourceManager()
+                        .open(Identifier.withDefaultNamespace("sounds/" + name + ".ogg"))) {
+                    Files.copy(in, file);
+                }
+            }
+            return file.toString();
+        } catch (IOException e) {
+            StraferRecClient.LOG.error("Could not copy game sound", e);
+            return null;
+        }
+    }
+
+    /** Mixes the edit's sound in the background, then plays it along with the picture. */
+    private void updateSound() {
+        if (!video.playing) {
+            stopSound();
+            return;
+        }
+        if (sound != null) {
+            sound.update(1);
+            return;
+        }
+        String key = Integer.toString(GSON.toJson(project).hashCode());
+        if (previewReady && key.equals(previewKey)) {
+            if (!previewSilent) sound = AudioPlayer.ffmpeg(ffmpeg, PREVIEW.toString(), position, 1);
+            return;
+        }
+        if (previewBuilding || ffmpeg == null) return;
+        previewBuilding = true;
+        previewReady = false;
+        String tool = ffmpeg;
+        Project copy = GSON.fromJson(GSON.toJson(project), Project.class);
+        new Thread(() -> {
+            try {
+                previewSilent = !Exporter.audio(tool, copy, Library.WORK.resolve("preview"), PREVIEW);
+            } catch (IOException e) {
+                StraferRecClient.LOG.warn("Preview sound failed", e);
+                previewSilent = true;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            previewKey = key;
+            previewReady = true;
+            previewBuilding = false;
+        }, "strafer-rec-preview").start();
+    }
+
+    private void stopSound() {
+        if (sound != null) sound.close();
+        sound = null;
     }
 
     private void pick(String heading, String[] endings, java.util.function.Consumer<String> use) {
@@ -295,7 +417,8 @@ final class EditorScreen extends BaseScreen {
         playingIndex = project.indexAt(position);
         Project.Segment s = project.segments.get(playingIndex);
         double source = Math.min(project.sourceTime(playingIndex, position), Math.max(s.in, s.out - 0.05));
-        video.open(ffmpeg, Path.of(s.file), source, s.speed, s.look);
+        stopSound();
+        video.open(ffmpeg, Path.of(s.file), source, s.speed, s.look, s.shader);
         video.playing = playing;
     }
 
@@ -326,7 +449,10 @@ final class EditorScreen extends BaseScreen {
                 video.playing = false;
             } else {
                 position = project.startOf(playingIndex + 1) + 0.001;
+                AudioPlayer keep = sound;
+                sound = null;
                 show();
+                sound = keep;
                 video.playing = true;
             }
         }
@@ -434,6 +560,7 @@ final class EditorScreen extends BaseScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         advance();
+        updateSound();
         super.render(g, mouseX, mouseY, delta);
         int[] r = video.render(g, 80, 26, width - 192, height - 100);
         Project.Segment now = segment();
@@ -455,6 +582,7 @@ final class EditorScreen extends BaseScreen {
     @Override
     public void removed() {
         video.release();
+        stopSound();
     }
 
     @Override

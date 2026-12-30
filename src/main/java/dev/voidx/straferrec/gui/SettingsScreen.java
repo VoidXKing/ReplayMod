@@ -18,7 +18,7 @@ final class SettingsScreen extends BaseScreen {
         Settings s = StraferRecClient.settings;
         int x = width / 2 - 130;
         button(x, 38, 260, 20, () -> "Recording FPS: " + s.fps, () -> s.fps = s.fps == 30 ? 60 : 30);
-        button(x, 60, 260, 20, () -> "Recording size: " + (s.height == 0 ? "Window" : s.height + "p"),
+        button(x, 60, 260, 20, () -> "Recording size: " + (s.height == 0 ? "Auto" : s.height + "p"),
                 () -> s.height = s.height == 0 ? 720 : s.height == 720 ? 1080 : 0);
         button(x, 82, 260, 20, () -> "Quality: " + new String[]{"Small file", "Good", "Best"}[s.quality],
                 () -> s.quality = (s.quality + 1) % 3);
@@ -32,7 +32,7 @@ final class SettingsScreen extends BaseScreen {
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float delta) {
         super.render(g, mouseX, mouseY, delta);
-        g.drawCenteredString(font, ffmpeg ? "FFmpeg: found" : "FFmpeg missing: winget install Gyan.FFmpeg",
+        g.drawCenteredString(font, ffmpeg ? "Full mode: MP4 and editor" : "Light mode: record and play (no FFmpeg)",
                 width / 2, 176, ffmpeg ? Ui.MUTED : Ui.ACCENT);
         g.drawCenteredString(font, "F8 = record / stop     R = videos", width / 2, 190, Ui.MUTED);
     }

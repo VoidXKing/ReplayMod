@@ -28,6 +28,7 @@ public final class StraferRecClient implements ClientModInitializer {
     public static final Logger LOG = LoggerFactory.getLogger(MOD_ID);
     public static Settings settings;
     public static Recorder recorder;
+    public static GameAudio audio;
 
     private boolean openRequested;
     private boolean autoStart;
@@ -36,6 +37,8 @@ public final class StraferRecClient implements ClientModInitializer {
     public void onInitializeClient() {
         settings = Settings.load();
         recorder = new Recorder();
+        audio = new GameAudio();
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> client.getSoundManager().addListener(audio));
         Library.folders();
 
         KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
@@ -60,11 +63,19 @@ public final class StraferRecClient implements ClientModInitializer {
                 x = width / 2 - 102;
                 y = Math.min(bottom + 4, height - 22);
             }
-            widgets.add(GButton.of(x, y, title ? 120 : 204, 20, "Video Viewer",
+            widgets.add(GButton.of(x, y, title ? 120 : 126, 20, "Video Viewer",
                     () -> client.setScreen(new ViewerScreen(screen))).withIcon());
+            // Phones have no F8 key, so the pause menu can record too.
+            if (!title) {
+                widgets.add(new GButton(x + 128, y, 76, 20, () -> recorder.isBusy() ? "Stop REC" : "Record", () -> {
+                    recorder.toggle();
+                    client.setScreen(null);
+                }));
+            }
         });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            audio.tick();
             while (open.consumeClick()) openRequested = true;
             while (record.consumeClick()) recorder.toggle();
             if (openRequested) {
