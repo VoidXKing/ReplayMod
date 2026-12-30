@@ -19,12 +19,11 @@ jobs:
           ./gradlew build -q || true
           jar=$(find ~/.gradle .gradle -name '*.jar' | grep -i 'minecraft-merged\|minecraft-clientOnly' | grep -v intermediary | grep -v sources | head -20)
           echo "$jar" > api.txt
-          cp=$(echo $jar | tr ' ' ':')
-          for c in net.minecraft.client.renderer.TracyFrameCapture com.mojang.blaze3d.systems.CommandEncoder com.mojang.blaze3d.systems.GpuDevice com.mojang.blaze3d.systems.RenderPass com.mojang.blaze3d.textures.GpuTexture com.mojang.blaze3d.buffers.GpuBuffer; do
-            javap -p -cp "$cp" $c >> api.txt 2>&1 || true
-          done
-          javap -c -p -cp "$cp" net.minecraft.client.renderer.TracyFrameCapture >> api.txt 2>&1 || true
-          javap -p -cp "$cp" net.minecraft.client.renderer.RenderPipelines | grep -i 'blit\|tracy' >> api.txt || true
+          cp=$(echo "$jar" | grep loom-cache | head -1):$(echo "$jar" | grep minecraftMaven | head -1)
+          : > api.txt
+          for c in $(unzip -Z1 "${cp%%:*}" | grep -i 'TracyFrameCapture' | sed 's/.class$//' | tr / .); do echo "CLASS $c" >> api.txt; javap -c -p -cp "$cp" "$c" >> api.txt 2>&1 || true; done
+          javap -c -p -cp "$cp" net.minecraft.client.renderer.RenderPipelines | grep -B25 'TRACY_BLIT' | head -60 >> api.txt || true
+          javap -p -cp "$cp" com.mojang.blaze3d.systems.RenderSystem | grep -i 'sampler\|getDevice\|fence' >> api.txt || true
       - name: Publish
         if: always()
         run: |
