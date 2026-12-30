@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 /** The video editor. */
 final class EditorScreen extends BaseScreen {
     private static final Gson GSON = new Gson();
-    private static final String[] TABS = {"Clip", "Text", "SFX", "Video"};
+    private static final String[] TABS = {"Clip", "Text", "SFX", "Out"};
     private static volatile String job = "";
     private static volatile boolean busy;
 
@@ -301,7 +301,7 @@ final class EditorScreen extends BaseScreen {
     }
 
     /** Sounds that come with the game, offered next to the user's own files. */
-    private static final String[][] GAME_MUSIC = {{"Menu theme", "music/menu/menu1"}, {"Calm", "music/game/calm1"},
+    private static final String[][] GAME_MUSIC = {{"Mall disc", "records/mall"}, {"Wait disc", "records/wait"},
             {"Cat disc", "records/cat"}, {"Pigstep disc", "records/pigstep"}, {"Otherside disc", "records/otherside"}};
     private static final String[][] GAME_SFX = {{"Level up", "random/levelup"}, {"XP orb", "random/orb"},
             {"Explosion", "random/explode1"}, {"Click", "random/click"}, {"Bow", "random/bow"},
