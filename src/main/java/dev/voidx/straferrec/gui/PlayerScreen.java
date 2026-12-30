@@ -3,7 +3,6 @@ package dev.voidx.straferrec.gui;
 import dev.voidx.straferrec.Library;
 import dev.voidx.straferrec.StraferRecClient;
 import dev.voidx.straferrec.media.Avi;
-import dev.voidx.straferrec.media.Ffmpeg;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,10 +24,12 @@ final class PlayerScreen extends BaseScreen {
     private final Library.Clip clip;
     private final VideoSurface video = new VideoSurface();
     private final List<AbstractWidget> controls = new ArrayList<>();
-    private String ffmpeg;
     private AudioPlayer sound;
-    private boolean hasSound;
-    private boolean loaded;
+    private Avi.Reader reader;
+    private boolean playing;
+    private boolean started;
+    private long startedAt;
+    private double startedFrom;
     private boolean pinned = true;
     private double speed = 1;
     double position;
@@ -43,16 +44,14 @@ final class PlayerScreen extends BaseScreen {
 
     @Override
     protected void init() {
-        boolean first = !loaded;
-        if (first) {
-            loaded = true;
-            ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
-            if (ffmpeg != null) {
-                try {
-                    hasSound = Ffmpeg.probe(ffmpeg, clip.video()).audio;
-                } catch (IOException e) {
-                    StraferRecClient.LOG.warn("Cannot read video", e);
-                }
+        boolean first = !started;
+        started = true;
+        video.video(clip.video());
+        if (reader == null) {
+            try {
+                reader = new Avi.Reader(clip.video());
+            } catch (IOException e) {
+                StraferRecClient.LOG.warn("Cannot read video", e);
             }
         }
         controls.clear();
@@ -61,7 +60,7 @@ final class PlayerScreen extends BaseScreen {
                 () -> position / Math.max(0.1, clip.seconds), p -> seek(p * clip.seconds)));
         add(button(8, y, 20, 18, "|<", () -> neighbour(-1)));
         add(button(30, y, 22, 18, "<<", () -> seek(position - 10)));
-        add(button(54, y, 34, 18, () -> video.playing ? "Pause" : "Play", this::toggle));
+        add(button(54, y, 34, 18, () -> playing ? "Pause" : "Play", this::toggle));
         add(button(90, y, 28, 18, "Stop", () -> {
             pause();
             seek(0);
@@ -86,10 +85,6 @@ final class PlayerScreen extends BaseScreen {
     }
 
     private void edit() {
-        if (ffmpeg == null) {
-            StraferRecClient.recorder.say("Editing needs FFmpeg (PC only)");
-            return;
-        }
         pause();
         minecraft.setScreen(new EditorScreen(parent, clip));
     }
@@ -99,7 +94,8 @@ final class PlayerScreen extends BaseScreen {
         clips.removeIf(c -> c.trashed);
         for (int i = 0; i < clips.size(); i++) {
             if (clips.get(i).id.equals(clip.id)) {
-                minecraft.setScreen(new PlayerScreen(parent, clips.get(Math.floorMod(i + step, clips.size()))));
+                Library.Clip other = clips.get(Math.floorMod(i + step, clips.size()));
+                ViewerScreen.withAvi(this, other, () -> minecraft.setScreen(new PlayerScreen(parent, other)));
                 return;
             }
         }
@@ -115,42 +111,41 @@ final class PlayerScreen extends BaseScreen {
         seek(position);
     }
 
+    private double now() {
+        return playing ? startedFrom + (System.nanoTime() - startedAt) / 1e9 * speed : position;
+    }
+
     private void play() {
         if (position >= clip.seconds - 0.1) position = 0;
-        video.open(ffmpeg, clip.video(), position, speed, 0, 0);
-        video.playing = true;
+        playing = true;
+        startedFrom = position;
+        startedAt = System.nanoTime();
         startSound();
     }
 
     private void pause() {
-        video.playing = false;
+        position = Math.min(clip.seconds, now());
+        playing = false;
         stopSound();
     }
 
     private void toggle() {
-        if (video.playing) pause();
+        if (playing) pause();
         else play();
     }
 
     private void seek(double to) {
-        boolean playing = video.playing;
+        boolean was = playing;
+        pause();
         position = Math.max(0, Math.min(Math.max(0, clip.seconds - 0.05), to));
-        stopSound();
-        video.open(ffmpeg, clip.video(), position, speed, 0, 0);
-        video.playing = playing;
-        if (playing) startSound();
+        if (was) play();
     }
 
     private void startSound() {
         stopSound();
-        if (ffmpeg != null) {
-            if (hasSound) sound = AudioPlayer.ffmpeg(ffmpeg, clip.video().toString(), position, speed);
-            return;
-        }
-        Avi.Reader avi = video.light();
-        if (avi == null || !avi.hasAudio()) return;
+        if (reader == null || !reader.hasAudio()) return;
         try {
-            sound = new AudioPlayer(avi.audio(position), null).pitch(speed);
+            sound = new AudioPlayer(reader.audio(position)).pitch(speed);
         } catch (IOException e) {
             StraferRecClient.LOG.warn("No sound", e);
         }
@@ -206,22 +201,22 @@ final class PlayerScreen extends BaseScreen {
         if (mouseX != lastMouseX || mouseY != lastMouseY) movedAt = System.currentTimeMillis();
         lastMouseX = mouseX;
         lastMouseY = mouseY;
-        boolean show = !video.playing || (pinned && System.currentTimeMillis() - movedAt < 2500);
+        boolean show = !playing || (pinned && System.currentTimeMillis() - movedAt < 2500);
         for (AbstractWidget w : controls) w.visible = show;
-        video.render(g, 0, 0, width, height);
-        if (video.playing) {
-            position = Math.min(clip.seconds, video.position());
+        if (playing) {
+            position = Math.min(clip.seconds, now());
             if (sound != null) sound.update(muted ? 0 : (float) volume);
-            if (video.finished()) {
+            if (position >= clip.seconds) {
                 if (loop) {
                     position = 0;
                     play();
                 } else {
-                    position = clip.seconds;
                     pause();
                 }
             }
         }
+        video.show(position);
+        video.render(g, 0, 0, width, height);
         if (show) {
             g.fill(0, height - 44, width, height, 0xC0000000);
             g.fill(0, 0, width, 20, 0x90000000);
@@ -237,7 +232,15 @@ final class PlayerScreen extends BaseScreen {
 
     @Override
     public void removed() {
+        pause();
         video.release();
-        stopSound();
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (IOException e) {
+                StraferRecClient.LOG.warn("Could not close video", e);
+            }
+            reader = null;
+        }
     }
 }

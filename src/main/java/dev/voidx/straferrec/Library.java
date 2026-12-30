@@ -27,13 +27,13 @@ public final class Library {
     public static final class Clip {
         public String id;
         public String name = "";
-        public String ext = "mp4";
+        public String ext = "mp4"; // recordings are "avi"; old ones may be "mp4"
         public boolean favorite;
         public boolean trashed;
         public long created;
         public double seconds;
-        public int width = 1280;
-        public int height = 720;
+        public int width = 854;
+        public int height = 480;
 
         public Path video() { return VIDEOS.resolve(id + "." + ("avi".equals(ext) ? "avi" : "mp4")); }
         public Path thumb() { return VIDEOS.resolve(id + ".png"); }

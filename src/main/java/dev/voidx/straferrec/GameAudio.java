@@ -1,5 +1,6 @@
 package dev.voidx.straferrec;
 
+import dev.voidx.straferrec.engine.Sounds;
 import dev.voidx.straferrec.media.Mixer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -7,16 +8,10 @@ import net.minecraft.client.sounds.SoundEventListener;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundSource;
-import org.lwjgl.stb.STBVorbis;
-import org.lwjgl.stb.STBVorbisInfo;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
-import java.nio.ShortBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -78,7 +73,6 @@ public final class GameAudio implements SoundEventListener {
 
     private void add(Heard h) {
         Recorder r = StraferRecClient.recorder;
-        if (r.isPaused()) return;
         Mixer.Event e = new Mixer.Event();
         e.start = r.seconds() - (System.nanoTime() - h.at) / 1e9;
         e.left = h.left;
@@ -133,51 +127,9 @@ public final class GameAudio implements SoundEventListener {
                     return null;
                 }
             });
-            if (data != null) e.sound = () -> open(data);
+            if (data != null) e.sound = () -> Sounds.ogg(data);
         }
         result.removeIf(e -> e.sound == null);
         return result;
-    }
-
-    private static Mixer.Pcm open(ByteBuffer data) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            IntBuffer error = stack.mallocInt(1);
-            long handle = STBVorbis.stb_vorbis_open_memory(data, error, null);
-            if (handle == 0) return null;
-            STBVorbisInfo info = STBVorbis.stb_vorbis_get_info(handle, STBVorbisInfo.malloc(stack));
-            int channels = info.channels();
-            int rate = info.sample_rate();
-            ShortBuffer buffer = MemoryUtil.memAllocShort(2048 * channels);
-            return new Mixer.Pcm() {
-                @Override
-                public int rate() {
-                    return rate;
-                }
-
-                @Override
-                public int channels() {
-                    return channels;
-                }
-
-                @Override
-                public int read(short[] target) {
-                    buffer.clear();
-                    int frames = STBVorbis.stb_vorbis_get_samples_short_interleaved(handle, channels, buffer);
-                    buffer.get(0, target, 0, frames * channels);
-                    return frames;
-                }
-
-                @Override
-                public void restart() {
-                    STBVorbis.stb_vorbis_seek_start(handle);
-                }
-
-                @Override
-                public void close() {
-                    STBVorbis.stb_vorbis_close(handle);
-                    MemoryUtil.memFree(buffer);
-                }
-            };
-        }
     }
 }

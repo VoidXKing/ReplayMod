@@ -87,10 +87,17 @@ public final class Ffmpeg {
         }
     }
 
-    public static void thumbnail(String ffmpeg, Path video, Path jpgAsPng, double at, Path log)
-            throws IOException, InterruptedException {
-        run(new ArrayList<>(List.of(ffmpeg, "-y", "-nostdin", "-ss", Double.toString(at), "-i", video.toString(),
-                "-frames:v", "1", "-vf", "scale=192:108:force_original_aspect_ratio=decrease,pad=192:108:(ow-iw)/2:(oh-ih)/2",
-                jpgAsPng.toString())), log);
+    /** Turns any video FFmpeg understands into the AVI the mod plays and edits. */
+    public static void toAvi(String ffmpeg, Path input, Path avi, Path log) throws IOException, InterruptedException {
+        run(new ArrayList<>(List.of(ffmpeg, "-y", "-nostdin", "-i", input.toString(),
+                "-vf", "scale=-2:'min(720,ih)',fps=30", "-c:v", "mjpeg", "-q:v", "5", "-pix_fmt", "yuvj420p",
+                "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", avi.toString())), log);
+    }
+
+    /** MP4 copy for sharing. */
+    public static void toMp4(String ffmpeg, Path input, Path mp4, Path log) throws IOException, InterruptedException {
+        run(new ArrayList<>(List.of(ffmpeg, "-y", "-nostdin", "-i", input.toString(), "-c:v", "libx264",
+                "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
+                mp4.toString())), log);
     }
 }

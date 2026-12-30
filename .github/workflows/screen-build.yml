@@ -13,22 +13,36 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Inspect
+      - name: Build
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew build -q || true
-          jar=$(find ~/.gradle .gradle -name '*.jar' | grep -i 'minecraft-merged\|minecraft-clientOnly' | grep -v intermediary | grep -v sources | head -20)
-          echo "$jar" > api.txt
-          cp=$(echo "$jar" | grep loom-cache | head -1):$(echo "$jar" | grep minecraftMaven | head -1)
-          : > api.txt
-          for c in $(unzip -Z1 "${cp%%:*}" | grep -i 'TracyFrameCapture' | sed 's/.class$//' | tr / .); do echo "CLASS $c" >> api.txt; javap -c -p -cp "$cp" "$c" >> api.txt 2>&1 || true; done
-          javap -c -p -cp "$cp" net.minecraft.client.renderer.RenderPipelines | grep -B25 'TRACY_BLIT' | head -60 >> api.txt || true
-          javap -p -cp "$cp" com.mojang.blaze3d.systems.RenderSystem | grep -i 'sampler\|getDevice\|fence' >> api.txt || true
-      - name: Publish
+          ./gradlew clean build --stacktrace 2>&1 | tee build.log
+      - name: Test inside Minecraft
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg xvfb libgl1-mesa-dri >/dev/null
+          export ALSOFT_DRIVERS=null
+          for attempt in 1 2 3 4; do
+            xvfb-run -a -s "-screen 0 1280x720x24" timeout 600 ./gradlew runClientGameTest --stacktrace 2>&1 | tee test.log && exit 0
+            grep -q "Timeout loading world" test.log || exit 1
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: strafer-rec-screen
+          path: build/libs/*.jar
+      - name: Publish build log
         if: always()
         run: |
-          mkdir -p /tmp/log && cp api.txt /tmp/log/
+          mkdir -p /tmp/log && tail -n 600 build.log > /tmp/log/build.log
+          [ -f test.log ] && grep -v '^[[:space:]]*at ' test.log | tail -n 500 > /tmp/log/test.log
+          cp build/libs/*.jar /tmp/log/ 2>/dev/null || true
+          mkdir -p /tmp/log/shots
+          find . -path '*screenshots*' -name '*.png' -exec cp {} /tmp/log/shots/ \; || true
+          find . -path "*strafer_rec/videos/*" -size -8M -exec cp {} /tmp/log/shots/ \; || true
           echo "${{ job.status }} ${{ github.sha }}" > /tmp/log/status.txt
           cd /tmp/log && git init -q && git checkout -q -b ci-logs && git add .
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "api"
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "build log"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" ci-logs

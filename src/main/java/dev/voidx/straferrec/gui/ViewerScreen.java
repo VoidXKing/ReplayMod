@@ -3,7 +3,10 @@ package dev.voidx.straferrec.gui;
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.voidx.straferrec.Library;
 import dev.voidx.straferrec.StraferRecClient;
+import dev.voidx.straferrec.engine.Jpeg;
+import dev.voidx.straferrec.media.Avi;
 import dev.voidx.straferrec.media.Ffmpeg;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -106,14 +109,8 @@ public final class ViewerScreen extends BaseScreen {
                 });
                 button(x + 113, y, 54, h, "Delete", () -> deleteForever(c));
             } else {
-                button(x, y, 30, h, "Play", () -> minecraft.setScreen(new PlayerScreen(this, c)));
-                button(x + 32, y, 30, h, "Edit", () -> {
-                    if (Ffmpeg.locate(StraferRecClient.settings.ffmpegPath) == null) {
-                        StraferRecClient.recorder.say("Editing needs FFmpeg (PC only)");
-                    } else {
-                        minecraft.setScreen(new EditorScreen(this, c));
-                    }
-                });
+                button(x, y, 30, h, "Play", () -> withAvi(this, c, () -> minecraft.setScreen(new PlayerScreen(this, c))));
+                button(x + 32, y, 30, h, "Edit", () -> withAvi(this, c, () -> minecraft.setScreen(new EditorScreen(this, c))));
                 button(x + 64, y, 46, h, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
                     c.name = v;
                     Library.save(c);
@@ -160,29 +157,82 @@ public final class ViewerScreen extends BaseScreen {
         }, Component.literal("Delete forever?"), Component.literal(name(c))));
     }
 
-    /** Copies .mp4 files from the media folder into the video list. */
-    private void importVideos() {
-        List<Path> files = Library.media(".mp4", ".mkv", ".webm", ".mov");
-        String ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
-        if (files.isEmpty() || ffmpeg == null) {
-            StraferRecClient.recorder.say(ffmpeg == null ? "FFmpeg is missing" : "Put videos in strafer_rec/media first");
+    /** Runs the action once the clip is in the mod's own format. Old MP4 recordings are converted. */
+    static void withAvi(Screen from, Library.Clip c, Runnable then) {
+        Minecraft mc = Minecraft.getInstance();
+        if ("avi".equals(c.ext)) {
+            then.run();
             return;
         }
+        String ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
+        if (ffmpeg == null) {
+            StraferRecClient.recorder.say("Old MP4 video: it needs FFmpeg once");
+            return;
+        }
+        StraferRecClient.recorder.say("Preparing video...");
+        Path old = c.video();
+        CompletableFuture.runAsync(() -> {
+            try {
+                Path avi = Library.VIDEOS.resolve(c.id + ".avi");
+                Ffmpeg.toAvi(ffmpeg, old, avi, Library.WORK.resolve("convert.log"));
+                c.ext = "avi";
+                Library.save(c);
+                Files.deleteIfExists(c.project());
+                Files.delete(old);
+                mc.execute(() -> {
+                    if (mc.screen == from) then.run();
+                });
+            } catch (IOException e) {
+                StraferRecClient.LOG.error("Conversion failed", e);
+                StraferRecClient.recorder.say("Could not prepare this video");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    /** Copies videos from the media folder into the video list. */
+    private void importVideos() {
+        List<Path> files = Library.media(".avi", ".mp4", ".mkv", ".webm", ".mov");
+        if (files.isEmpty()) {
+            StraferRecClient.recorder.say("Put videos in strafer_rec/media first");
+            return;
+        }
+        String ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
         CompletableFuture.runAsync(() -> {
             for (Path file : files) {
                 try {
                     Library.Clip c = new Library.Clip();
                     c.id = Library.newId();
+                    c.ext = "avi";
                     c.name = file.getFileName().toString().replaceAll("\\.[^.]+$", "");
                     c.created = System.currentTimeMillis();
-                    c.seconds = Ffmpeg.probe(ffmpeg, file).seconds;
-                    // The list only holds .mp4 names; FFmpeg reads the real format from the content.
-                    Files.copy(file, c.video());
-                    Ffmpeg.thumbnail(ffmpeg, c.video(), c.thumb(), c.seconds / 3, Library.WORK.resolve("thumb.log"));
+                    if (ffmpeg != null) {
+                        Ffmpeg.toAvi(ffmpeg, file, c.video(), Library.WORK.resolve("convert.log"));
+                    } else if (file.toString().toLowerCase(Locale.ROOT).endsWith(".avi")) {
+                        Files.copy(file, c.video());
+                    } else {
+                        StraferRecClient.recorder.say("Without FFmpeg only AVI videos can be imported");
+                        continue;
+                    }
+                    try (Avi.Reader reader = new Avi.Reader(c.video()); Jpeg jpeg = new Jpeg();
+                         NativeImage small = new NativeImage(192, 108, false)) {
+                        c.seconds = reader.frames() / reader.fps;
+                        c.width = reader.width;
+                        c.height = reader.height;
+                        Jpeg.Picture p = jpeg.decode(reader.jpeg(reader.picture(reader.frames() / 3)));
+                        for (int y = 0; y < 108; y++) {
+                            for (int x = 0; x < 192; x++) {
+                                small.setPixelABGR(x, y, p.pixels[y * p.height / 108 * p.width + x * p.width / 192]);
+                            }
+                        }
+                        small.writeToFile(c.thumb());
+                    }
                     Library.save(c);
                     Files.move(file, file.resolveSibling(file.getFileName() + ".imported"));
                 } catch (IOException e) {
                     StraferRecClient.LOG.error("Import failed for {}", file, e);
+                    StraferRecClient.recorder.say("This video could not be imported");
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;

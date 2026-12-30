@@ -3,9 +3,14 @@ package dev.voidx.straferrec.gui;
 import com.google.gson.Gson;
 import dev.voidx.straferrec.Library;
 import dev.voidx.straferrec.StraferRecClient;
-import dev.voidx.straferrec.media.Exporter;
+import dev.voidx.straferrec.engine.Composer;
+import dev.voidx.straferrec.engine.Export;
+import dev.voidx.straferrec.engine.Sounds;
+import dev.voidx.straferrec.media.Effects;
 import dev.voidx.straferrec.media.Ffmpeg;
 import dev.voidx.straferrec.media.Project;
+import com.mojang.blaze3d.platform.NativeImage;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -13,6 +18,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.system.MemoryUtil;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -43,8 +49,10 @@ final class EditorScreen extends BaseScreen {
     int title = -1;
     private int tab;
     private Project.Segment copied;
-    private String ffmpeg;
-    private int playingIndex;
+    private boolean playing;
+    private long startedAt;
+    private double startedFrom;
+    private Effects.Font font;
     private String note = "Ready";
     private AudioPlayer sound;
     private volatile String previewKey = "";
@@ -62,14 +70,14 @@ final class EditorScreen extends BaseScreen {
 
     @Override
     protected void init() {
-        if (ffmpeg == null) ffmpeg = Ffmpeg.locate(StraferRecClient.settings.ffmpegPath);
+        if (font == null) font = Composer.gameFont();
         // Top bar
         int x = 84;
         button(x, 4, 28, 18, "REC", () -> {
             StraferRecClient.recorder.start();
             if (minecraft.level != null) minecraft.setScreen(null);
         });
-        button(x + 30, 4, 34, 18, () -> video.playing ? "Pause" : "Play", this::toggle);
+        button(x + 30, 4, 34, 18, () -> playing ? "Pause" : "Play", this::toggle);
         button(x + 66, 4, 28, 18, "Stop", () -> seek(0));
         button(x + 96, 4, 28, 18, "Shot", this::screenshot);
         button(x + 130, 4, 30, 18, "Undo", () -> history(undo, redo));
@@ -169,7 +177,10 @@ final class EditorScreen extends BaseScreen {
             EditBox box = new EditBox(font, px + 1, 44, 102, 15, Component.literal("Text"));
             box.setMaxLength(60);
             box.setValue(t.text);
-            box.setResponder(v -> project.titles.get(Math.min(title, project.titles.size() - 1)).text = v);
+            box.setResponder(v -> {
+                project.titles.get(Math.min(title, project.titles.size() - 1)).text = v;
+                show();
+            });
             addRenderableWidget(box);
             row(px, 1, () -> "Size " + new String[]{"", "S", "M", "L"}[t.size], () -> t.size = t.size % 3 + 1);
             row(px, 2, () -> new String[]{"Top", "Middle", "Bottom"}[t.position], () -> t.position = (t.position + 1) % 3);
@@ -183,8 +194,8 @@ final class EditorScreen extends BaseScreen {
             }));
         } else {
             row(px, 0, () -> "Size " + (project.height == 0 ? "original" : project.height + "p"),
-                    () -> project.height = project.height == 0 ? 720 : project.height == 720 ? 1080 : 0);
-            row(px, 1, () -> project.fps + " FPS", () -> project.fps = project.fps == 60 ? 30 : 60);
+                    () -> project.height = project.height == 0 ? 360 : project.height == 360 ? 480 : project.height == 480 ? 720 : 0);
+            row(px, 1, () -> project.fps + " FPS", () -> project.fps = project.fps == 30 ? 20 : 30);
             row(px, 2, () -> new String[]{"Small file", "Good quality", "Best quality"}[project.quality],
                     () -> project.quality = (project.quality + 1) % 3);
             row(px, 4, () -> project.picture.isEmpty() ? "No logo" : "Remove logo", () -> project.picture = "");
@@ -239,7 +250,7 @@ final class EditorScreen extends BaseScreen {
         undo.push(GSON.toJson(project));
         if (undo.size() > 50) undo.removeLast();
         redo.clear();
-        video.stop();
+        playing = false;
         change.run();
         position = Math.min(position, project.duration());
         autoSave();
@@ -251,7 +262,7 @@ final class EditorScreen extends BaseScreen {
             note = "Nothing to undo or redo";
             return;
         }
-        video.stop();
+        playing = false;
         to.push(GSON.toJson(project));
         project = GSON.fromJson(from.pop(), Project.class);
         position = Math.min(position, project.duration());
@@ -286,8 +297,8 @@ final class EditorScreen extends BaseScreen {
     }
 
     private void merge() {
-        video.stop();
-        minecraft.setScreen(new PickerScreen(this, "Add a video", () -> Library.list().stream().filter(c -> !c.trashed)
+        playing = false;
+        minecraft.setScreen(new PickerScreen(this, "Add a video", () -> Library.list().stream().filter(c -> !c.trashed && "avi".equals(c.ext))
                 .map(c -> new PickerScreen.Item(ViewerScreen.name(c), c.id)).collect(Collectors.toList()),
                 item -> Library.list().stream().filter(c -> c.id.equals(item.path)).findFirst().ifPresent(c -> {
                     undo.push(GSON.toJson(project));
@@ -310,11 +321,11 @@ final class EditorScreen extends BaseScreen {
 
     private void pickSound(boolean music) {
         double at = position;
-        video.stop();
+        playing = false;
         stopSound();
         minecraft.setScreen(new PickerScreen(this, music ? "Choose music" : "Choose a sound effect", () -> {
             List<PickerScreen.Item> items = new ArrayList<>();
-            for (Path p : Library.media(".mp3", ".wav", ".ogg", ".m4a")) {
+            for (Path p : Library.media(".ogg", ".wav")) {
                 items.add(new PickerScreen.Item(p.getFileName().toString(), p.toString()));
             }
             for (String[] sound : music ? GAME_MUSIC : GAME_SFX) {
@@ -359,7 +370,7 @@ final class EditorScreen extends BaseScreen {
 
     /** Mixes the edit's sound in the background, then plays it along with the picture. */
     private void updateSound() {
-        if (!video.playing) {
+        if (!playing) {
             stopSound();
             return;
         }
@@ -369,27 +380,27 @@ final class EditorScreen extends BaseScreen {
         }
         String key = Integer.toString(GSON.toJson(project).hashCode());
         if (previewReady && key.equals(previewKey)) {
-            if (!previewSilent) sound = AudioPlayer.ffmpeg(ffmpeg, PREVIEW.toString(), position, 1);
+            if (!previewSilent) sound = AudioPlayer.wav(PREVIEW, position);
             return;
         }
-        if (previewBuilding || ffmpeg == null) return;
+        if (previewBuilding) return;
         previewBuilding = true;
         previewReady = false;
-        String tool = ffmpeg;
-        Project copy = GSON.fromJson(GSON.toJson(project), Project.class);
-        new Thread(() -> {
+        Project copy = copy();
+        Thread thread = new Thread(() -> {
             try {
-                previewSilent = !Exporter.audio(tool, copy, Library.WORK.resolve("preview"), PREVIEW);
-            } catch (IOException e) {
+                Library.folders();
+                previewSilent = !Sounds.mix(copy, PREVIEW);
+            } catch (IOException | RuntimeException e) {
                 StraferRecClient.LOG.warn("Preview sound failed", e);
                 previewSilent = true;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
             }
             previewKey = key;
             previewReady = true;
             previewBuilding = false;
-        }, "strafer-rec-preview").start();
+        }, "strafer-rec-preview");
+        thread.setPriority(Thread.NORM_PRIORITY - 2);
+        thread.start();
     }
 
     private void stopSound() {
@@ -398,7 +409,7 @@ final class EditorScreen extends BaseScreen {
     }
 
     private void pick(String heading, String[] endings, java.util.function.Consumer<String> use) {
-        video.stop();
+        playing = false;
         minecraft.setScreen(new PickerScreen(this, heading, () -> {
             List<Path> files = Library.media(endings);
             return files.stream().map(p -> new PickerScreen.Item(p.getFileName().toString(), p.toString()))
@@ -410,59 +421,41 @@ final class EditorScreen extends BaseScreen {
         }));
     }
 
-    /** Shows the picture at the red line. */
+    private Project copy() {
+        return GSON.fromJson(GSON.toJson(project), Project.class);
+    }
+
+    /** Sets up the preview again after the edit changed. */
     private void show() {
         if (project.segments.isEmpty()) return;
-        boolean playing = video.playing;
-        playingIndex = project.indexAt(position);
-        Project.Segment s = project.segments.get(playingIndex);
-        double source = Math.min(project.sourceTime(playingIndex, position), Math.max(s.in, s.out - 0.05));
-        stopSound();
-        video.open(ffmpeg, Path.of(s.file), source, s.speed, s.look, s.shader);
-        video.playing = playing;
+        video.edit(copy(), clip.width, clip.height, font);
+        video.show(position);
     }
 
     void seek(double to) {
-        video.playing = false;
+        playing = false;
+        stopSound();
         position = Math.max(0, Math.min(project.duration(), to));
-        show();
     }
 
     private void toggle() {
-        if (video.playing) {
-            video.playing = false;
+        if (playing) {
+            playing = false;
+            stopSound();
             return;
         }
         if (position >= project.duration() - 0.1) position = 0;
-        show();
-        video.playing = true;
+        startedFrom = position;
+        startedAt = System.nanoTime();
+        playing = true;
     }
 
     private void advance() {
-        if (!video.playing) return;
-        Project.Segment s = project.segments.get(playingIndex);
-        double source = video.position();
-        position = project.startOf(playingIndex) + Math.max(0, source - s.in) / s.speed;
-        if (source >= s.out - 0.03 || video.finished()) {
-            if (playingIndex + 1 >= project.segments.size()) {
-                position = project.duration();
-                video.playing = false;
-            } else {
-                position = project.startOf(playingIndex + 1) + 0.001;
-                AudioPlayer keep = sound;
-                sound = null;
-                show();
-                sound = keep;
-                video.playing = true;
-            }
-        }
-    }
-
-    private void autoSave() {
-        try {
-            Files.writeString(clip.project(), GSON.toJson(project));
-        } catch (IOException e) {
-            StraferRecClient.LOG.warn("Auto save failed", e);
+        if (!playing) return;
+        position = startedFrom + (System.nanoTime() - startedAt) / 1e9;
+        if (position >= project.duration()) {
+            position = project.duration();
+            playing = false;
         }
     }
 
@@ -477,61 +470,75 @@ final class EditorScreen extends BaseScreen {
     }
 
     private void screenshot() {
-        if (ffmpeg == null) return;
-        int i = project.indexAt(position);
-        String file = project.segments.get(i).file;
-        double source = project.sourceTime(i, position);
-        Path target = Library.SHOTS.resolve(Library.newId() + ".png");
-        String tool = ffmpeg;
-        CompletableFuture.runAsync(() -> {
-            try {
+        Project copy = copy();
+        double time = position;
+        Effects.Font letters = font;
+        int w = clip.width;
+        int h = clip.height;
+        new Thread(() -> {
+            try (Composer composer = new Composer(copy, w, h, letters); NativeImage image = new NativeImage(w, h, false)) {
+                int[] pixels = composer.frame(time);
+                MemoryUtil.memIntBuffer(image.getPointer(), pixels.length).put(pixels);
                 Library.folders();
-                Ffmpeg.run(List.of(tool, "-y", "-nostdin", "-ss", Double.toString(source), "-i", file,
-                        "-frames:v", "1", target.toString()), Library.WORK.resolve("shot.log"));
+                image.writeToFile(Library.SHOTS.resolve(Library.newId() + ".png"));
                 job = "Screenshot saved";
-            } catch (IOException e) {
-                StraferRecClient.LOG.error("Screenshot failed", e);
+            } catch (IOException ex) {
+                StraferRecClient.LOG.error("Screenshot failed", ex);
                 job = "Screenshot failed";
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
             }
-        });
+        }, "strafer-rec-shot").start();
     }
 
     private void export() {
-        if (ffmpeg == null) {
-            note = "FFmpeg is missing";
-            return;
-        }
         if (busy) return;
         save();
         busy = true;
         job = "Exporting video...";
-        String tool = ffmpeg;
-        Project copy = GSON.fromJson(GSON.toJson(project), Project.class);
+        Project copy = copy();
+        Effects.Font letters = font;
         Library.Clip out = new Library.Clip();
         out.id = Library.newId();
+        out.ext = "avi";
         out.name = copy.name;
         out.created = System.currentTimeMillis();
-        out.seconds = copy.duration();
-        out.width = copy.height == 0 ? clip.width : copy.height * 16 / 9;
         out.height = copy.height == 0 ? clip.height : copy.height;
+        out.width = copy.height == 0 ? clip.width : (clip.width * copy.height / clip.height) & ~3;
+        out.seconds = Math.max(1, Math.round(copy.duration() * copy.fps)) / (double) copy.fps;
+        String ffmpeg = StraferRecClient.settings.ffmpegPath;
         Thread thread = new Thread(() -> {
             try {
-                Exporter.export(tool, copy, clip.width, clip.height, Library.WORK.resolve(out.id), out.video());
-                Ffmpeg.thumbnail(tool, out.video(), out.thumb(), out.seconds / 3, Library.WORK.resolve("thumb.log"));
+                Export.run(copy, out.width, out.height, letters, Library.WORK, out.video(),
+                        percent -> job = "Exporting video... " + percent + "%");
+                thumbnail(copy, letters, out);
                 Library.save(out);
                 job = "Export finished. It is in your video list.";
-            } catch (IOException e) {
-                StraferRecClient.LOG.error("Export failed", e);
-                job = e.getMessage();
-            } catch (InterruptedException e) {
+                // A computer that already has FFmpeg also gets an MP4 to share.
+                String tool = Ffmpeg.locate(ffmpeg);
+                if (tool != null) {
+                    Path folder = Library.ROOT.resolve("exports");
+                    Files.createDirectories(folder);
+                    Ffmpeg.toMp4(tool, out.video(), folder.resolve(out.id + ".mp4"), Library.WORK.resolve("mp4.log"));
+                    job = "Export finished (MP4 copy in exports folder)";
+                }
+            } catch (IOException | RuntimeException ex) {
+                StraferRecClient.LOG.error("Export failed", ex);
+                job = "Export failed: " + ex.getMessage();
+            } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             } finally {
                 busy = false;
             }
         }, "strafer-rec-export");
+        thread.setPriority(Thread.NORM_PRIORITY - 2);
         thread.start();
+    }
+
+    private static void thumbnail(Project p, Effects.Font letters, Library.Clip out) throws IOException {
+        try (Composer composer = new Composer(p, 192, 108, letters); NativeImage image = new NativeImage(192, 108, false)) {
+            int[] pixels = composer.frame(out.seconds / 3);
+            MemoryUtil.memIntBuffer(image.getPointer(), pixels.length).put(pixels);
+            image.writeToFile(out.thumb());
+        }
     }
 
     @Override
@@ -562,25 +569,22 @@ final class EditorScreen extends BaseScreen {
         advance();
         updateSound();
         super.render(g, mouseX, mouseY, delta);
-        int[] r = video.render(g, 80, 26, width - 192, height - 100);
-        Project.Segment now = segment();
-        if (now.opacity < 100) g.fill(r[0], r[1], r[0] + r[2], r[1] + r[3], (255 - now.opacity * 255 / 100) << 24);
-        String format = (project.height == 0 ? "Original" : project.height + "p") + " \u2022 " + project.fps + " FPS";
-        g.drawString(font, format, r[0] + r[2] - font.width(format) - 3, r[1] + r[3] - 10, Ui.TEXT);
-        for (Project.Title t : project.titles) {
-            if (position >= t.start && position <= t.end) {
-                int y = r[1] + (t.position == 0 ? r[3] / 12 : t.position == 1 ? r[3] / 2 - 4 : r[3] * 10 / 12);
-                g.drawCenteredString(font, t.text, r[0] + r[2] / 2, y, 0xFF000000 | Project.COLORS[t.color]);
-            }
-        }
-        g.drawString(font, Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
-        String status = ffmpeg == null ? "FFmpeg is missing: winget install Gyan.FFmpeg"
-                : busy || !job.isEmpty() ? job : note + "  |  Auto save: ON";
-        g.drawString(font, Ui.fit(font, status, width - 214), 6, height - 13, Ui.MUTED);
+        video.show(position);
+        int[] r = video.render(g, 86, 26, width - 198, height - 100);
+        g.drawString(font(), Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
+        String format = (project.height == 0 ? clip.height + "p" : project.height + "p") + " \u2022 " + project.fps + " FPS";
+        g.drawString(font(), format, r[0] + r[2] - font().width(format) - 3, r[1] + r[3] - 10, Ui.TEXT);
+        String status = busy || !job.isEmpty() ? job : note + "  |  Auto save: ON";
+        g.drawString(font(), Ui.fit(font(), status, width - 214), 6, height - 13, Ui.MUTED);
+    }
+
+    private net.minecraft.client.gui.Font font() {
+        return Minecraft.getInstance().font;
     }
 
     @Override
     public void removed() {
+        playing = false;
         video.release();
         stopSound();
     }

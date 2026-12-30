@@ -59,7 +59,7 @@ public final class Project {
 
     public static final int[] COLORS = {0xFFFFFF, 0xE11D48, 0xFFD166, 0x4ADE80, 0x60A5FA};
 
-    public static final String[] FONTS = {"Clean", "Classic", "Code"};
+    public static final String[] FONTS = {"Shadow", "Plain", "Box"};
 
     public static final class Sound {
         public String file;
@@ -81,8 +81,8 @@ public final class Project {
     public String music = "";
     public int musicVolume = 100;
     public String picture = "";
-    public int height = 1080;  // 0 keeps the recorded size
-    public int fps = 60;
+    public int height = 0;     // 0 keeps the recorded size
+    public int fps = 30;
     public int quality = 1;    // 0 small file, 1 good, 2 best
 
     public double duration() {

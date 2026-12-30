@@ -155,6 +155,7 @@ public final class Avi {
         }
     }
 
+    /** Reads Motion-JPEG AVI files: ours, and ones converted by FFmpeg. */
     public static final class Reader implements AutoCloseable {
         private final RandomAccessFile file;
         private final Ints frameAt = new Ints();
@@ -162,39 +163,61 @@ public final class Avi {
         private final Ints audioAt = new Ints();
         private final Ints audioSize = new Ints();
         private final Path path;
-        public final int width;
-        public final int height;
-        public final double fps;
+        private boolean soundUsable;
+        private String stream = "";
+        public int width;
+        public int height;
+        public double fps = 30;
 
         public Reader(Path path) throws IOException {
             this.path = path;
             file = new RandomAccessFile(path.toFile(), "r");
             try {
-                byte[] head = new byte[326];
+                byte[] head = new byte[12];
                 file.readFully(head);
-                ByteBuffer b = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
-                if (b.getInt(0) != 0x46464952 || b.getInt(322) != 0x69766f6d) throw new IOException("Not our AVI file");
-                fps = 1_000_000.0 / b.getInt(32);
-                width = b.getInt(64);
-                height = b.getInt(68);
-                long end = 322 + Integer.toUnsignedLong(b.getInt(318));
-                byte[] chunk = new byte[8];
-                for (long at = 326; at + 8 <= end; ) {
-                    file.seek(at);
-                    file.readFully(chunk);
-                    int length = ByteBuffer.wrap(chunk, 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
-                    if (chunk[1] == '0') {
-                        frameAt.add((int) (at + 8));
-                        frameSize.add(length);
-                    } else {
-                        audioAt.add((int) (at + 8));
-                        audioSize.add(length);
-                    }
-                    at += 8 + length + (length & 1);
+                if (!new String(head, 0, 4).equals("RIFF") || !new String(head, 8, 4).equals("AVI ")) {
+                    throw new IOException("Not an AVI file: " + path.getFileName());
                 }
+                walk(12, file.length());
+                if (frameAt.size == 0 || width <= 0 || height <= 0) throw new IOException("No pictures in " + path.getFileName());
             } catch (IOException e) {
                 file.close();
                 throw e;
+            }
+        }
+
+        private void walk(long at, long end) throws IOException {
+            byte[] head = new byte[12];
+            while (at + 8 <= end) {
+                file.seek(at);
+                file.readFully(head, 0, 8);
+                String id = new String(head, 0, 4);
+                long length = Integer.toUnsignedLong(ByteBuffer.wrap(head, 4, 4).order(ByteOrder.LITTLE_ENDIAN).getInt());
+                long data = at + 8;
+                if (id.equals("LIST")) {
+                    walk(data + 4, Math.min(end, data + length));
+                } else if (id.endsWith("dc") && Character.isDigit(id.charAt(0))) {
+                    frameAt.add((int) data);
+                    frameSize.add((int) length);
+                } else if (id.endsWith("wb") && Character.isDigit(id.charAt(0))) {
+                    audioAt.add((int) data);
+                    audioSize.add((int) length);
+                } else if (id.equals("avih") || id.equals("strh") || id.equals("strf")) {
+                    byte[] body = new byte[(int) Math.min(length, 64)];
+                    file.seek(data);
+                    file.readFully(body);
+                    ByteBuffer b = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN);
+                    if (id.equals("avih") && body.length >= 40) {
+                        width = b.getInt(32);
+                        height = b.getInt(36);
+                    } else if (id.equals("strh") && body.length >= 28) {
+                        stream = new String(body, 0, 4);
+                        if (stream.equals("vids") && b.getInt(20) > 0) fps = b.getInt(24) / (double) b.getInt(20);
+                    } else if (id.equals("strf") && stream.equals("auds") && body.length >= 16) {
+                        soundUsable = b.getShort(0) == 1 && b.getShort(2) == 2 && b.getInt(4) == RATE && b.getShort(14) == 16;
+                    }
+                }
+                at = data + length + (length & 1);
             }
         }
 
@@ -203,7 +226,7 @@ public final class Avi {
         }
 
         public boolean hasAudio() {
-            return audioAt.size > 0;
+            return soundUsable && audioAt.size > 0;
         }
 
         /** Index of the stored picture shown at this frame number. */

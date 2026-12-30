@@ -8,6 +8,8 @@ import org.lwjgl.system.MemoryUtil;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 
@@ -17,12 +19,10 @@ final class AudioPlayer {
 
     private final BlockingQueue<byte[]> blocks = new ArrayBlockingQueue<>(6);
     private final Thread reader;
-    private final Process process;
     private int source;
     private float speed = 1;
 
-    AudioPlayer(InputStream pcm, Process process) {
-        this.process = process;
+    AudioPlayer(InputStream pcm) {
         reader = new Thread(() -> {
             try (InputStream in = pcm) {
                 while (!Thread.currentThread().isInterrupted()) {
@@ -38,24 +38,22 @@ final class AudioPlayer {
         reader.start();
     }
 
-    /** Sound of a file from this time on, decoded by FFmpeg. */
-    static AudioPlayer ffmpeg(String ffmpeg, String file, double from, double speed) {
-        String tempo = speed == 1 ? "anull" : "atempo=" + speed;
+    /** Plays faster with higher pitch. */
+    AudioPlayer pitch(double value) {
+        speed = (float) value;
+        return this;
+    }
+
+    /** A WAV file made by the mixer, from this time on. */
+    static AudioPlayer wav(Path file, double from) {
         try {
-            Process p = new ProcessBuilder(ffmpeg, "-nostdin", "-loglevel", "quiet", "-ss", Double.toString(from),
-                    "-i", file, "-vn", "-af", tempo, "-f", "s16le", "-ar", "48000", "-ac", "2", "-")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            return new AudioPlayer(p.getInputStream(), p);
+            InputStream in = Files.newInputStream(file);
+            in.skip(44 + (long) (from * 48000) * 4);
+            return new AudioPlayer(in);
         } catch (IOException e) {
             StraferRecClient.LOG.warn("No sound", e);
             return null;
         }
-    }
-
-    /** Plays faster with higher pitch; used where FFmpeg is missing. */
-    AudioPlayer pitch(double value) {
-        speed = (float) value;
-        return this;
     }
 
     /** Call every frame while playing. */
@@ -88,7 +86,6 @@ final class AudioPlayer {
 
     void close() {
         reader.interrupt();
-        if (process != null) process.destroyForcibly();
         if (source != 0 && ALC10.alcGetCurrentContext() != 0) {
             AL10.alSourceStop(source);
             for (int i = AL10.alGetSourcei(source, AL10.AL_BUFFERS_QUEUED); i > 0; i--) {
