@@ -202,7 +202,9 @@ public class StraferGameTest implements FabricClientGameTest {
 
     /** A real mouse click on the button with this text. */
     private static void click(ClientGameTestContext context, String label) {
-        context.waitTicks(2);
+        // Like a person, do something first: the player hides its buttons while idle.
+        context.getInput().pressKey(GLFW.GLFW_KEY_LEFT_SHIFT);
+        context.waitTicks(3);
         context.runOnClient(mc -> {
             for (var child : mc.screen.children()) {
                 if (child instanceof AbstractWidget w && w.visible && w.getMessage().getString().equals(label)) {
