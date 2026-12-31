@@ -61,7 +61,7 @@ public class StraferGameTest implements FabricClientGameTest {
             context.waitFor(mc -> !StraferRecClient.recorder.isSaving(), 4000);
             check(Library.list().size() == 1, "recording was not saved");
             checkSound(Library.list().get(0).video());
-            checkPicture(Library.list().get(0).video());
+            checkPicture(Library.list().get(0).video(), 0);
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
 
@@ -138,6 +138,8 @@ public class StraferGameTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("09-exported");
             checkSound(Library.list().get(0).video());
+            // Only the fade in the edit may be dark.
+            checkPicture(Library.list().get(0).video(), 4);
             checkPicture(Library.list().get(0).video());
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
@@ -163,15 +165,17 @@ public class StraferGameTest implements FabricClientGameTest {
         context.waitTicks(10);
     }
 
-    /** No picture in the video may be black. */
-    private static void checkPicture(Path video) {
+    /** Looks at every tenth picture. */
+    private static void checkPicture(Path video, int darkAllowed) {
         try (Avi.Reader reader = new Avi.Reader(video); Jpeg jpeg = new Jpeg()) {
+            int dark = 0;
             for (int frame = 0; frame < reader.frames(); frame += 10) {
                 int[] pixels = jpeg.decode(reader.jpeg(reader.picture(frame))).pixels;
                 long sum = 0;
                 for (int p : pixels) sum += p >> 8 & 255;
-                check(sum / pixels.length > 20, "black picture " + frame + " in " + video.getFileName());
+                if (sum / pixels.length <= 20) dark++;
             }
+            check(dark <= darkAllowed, dark + " black pictures in " + video.getFileName());
             System.out.println("PICTURE " + video.getFileName() + " " + reader.width + "x" + reader.height + " frames "
                     + reader.frames() + " at " + reader.fps);
         } catch (IOException e) {
