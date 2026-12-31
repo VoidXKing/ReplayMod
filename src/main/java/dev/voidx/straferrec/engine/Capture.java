@@ -105,11 +105,15 @@ public final class Capture {
         GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pack);
         if (mapped == null || (testBroken & 2) != 0) MemoryUtil.memSet(slot.target, 0);
         // The first pictures of the fast read are compared with what the source really shows.
-        if (!direct && verified < 3) {
+        if (verified < SLOTS * 2) {
             verified++;
-            if (lit(slot.target) == 0 && lit(grab(source, null)) > 0) {
-                direct = true;
-                report.add("background read gives black pictures, reading directly instead");
+            if (lit(slot.target) == 0) {
+                ByteBuffer real = grab(source, null);
+                if (lit(real) > 0) {
+                    flip(real, slot.target);
+                    if (!direct) report.add("background read gives black pictures, reading directly instead");
+                    direct = true;
+                }
             }
         }
         slot.done.accept(slot.target);
