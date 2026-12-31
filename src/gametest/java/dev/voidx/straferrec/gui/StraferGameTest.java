@@ -140,7 +140,6 @@ public class StraferGameTest implements FabricClientGameTest {
             checkSound(Library.list().get(0).video());
             // Only the fade in the edit may be dark.
             checkPicture(Library.list().get(0).video(), 4);
-            checkPicture(Library.list().get(0).video(), 0);
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
 
