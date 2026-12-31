@@ -52,7 +52,7 @@ final class EditorScreen extends BaseScreen {
     private boolean playing;
     private long startedAt;
     private double startedFrom;
-    private Effects.Font font;
+    private Effects.Font letterSheet;
     private String note = "Ready";
     private AudioPlayer sound;
     private volatile String previewKey = "";
@@ -70,7 +70,7 @@ final class EditorScreen extends BaseScreen {
 
     @Override
     protected void init() {
-        if (font == null) font = Composer.gameFont();
+        if (letterSheet == null) letterSheet = Composer.gameFont();
         // Top bar
         int x = 84;
         button(x, 4, 28, 18, "REC", () -> {
@@ -428,7 +428,7 @@ final class EditorScreen extends BaseScreen {
     /** Sets up the preview again after the edit changed. */
     private void show() {
         if (project.segments.isEmpty()) return;
-        video.edit(copy(), clip.width, clip.height, font);
+        video.edit(copy(), clip.width, clip.height, letterSheet);
         video.show(position);
     }
 
@@ -459,6 +459,14 @@ final class EditorScreen extends BaseScreen {
         }
     }
 
+    private void autoSave() {
+        try {
+            Files.writeString(clip.project(), GSON.toJson(project));
+        } catch (IOException e) {
+            StraferRecClient.LOG.warn("Auto save failed", e);
+        }
+    }
+
     private void save() {
         try {
             Files.writeString(clip.project(), GSON.toJson(project));
@@ -472,7 +480,7 @@ final class EditorScreen extends BaseScreen {
     private void screenshot() {
         Project copy = copy();
         double time = position;
-        Effects.Font letters = font;
+        Effects.Font letters = letterSheet;
         int w = clip.width;
         int h = clip.height;
         new Thread(() -> {
@@ -495,7 +503,7 @@ final class EditorScreen extends BaseScreen {
         busy = true;
         job = "Exporting video...";
         Project copy = copy();
-        Effects.Font letters = font;
+        Effects.Font letters = letterSheet;
         Library.Clip out = new Library.Clip();
         out.id = Library.newId();
         out.ext = "avi";
@@ -571,15 +579,11 @@ final class EditorScreen extends BaseScreen {
         super.render(g, mouseX, mouseY, delta);
         video.show(position);
         int[] r = video.render(g, 86, 26, width - 198, height - 100);
-        g.drawString(font(), Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
+        g.drawString(font, Ui.time(position) + " / " + Ui.time(project.duration()), r[0] + 3, r[1] + r[3] - 10, Ui.TEXT);
         String format = (project.height == 0 ? clip.height + "p" : project.height + "p") + " \u2022 " + project.fps + " FPS";
-        g.drawString(font(), format, r[0] + r[2] - font().width(format) - 3, r[1] + r[3] - 10, Ui.TEXT);
+        g.drawString(font, format, r[0] + r[2] - font.width(format) - 3, r[1] + r[3] - 10, Ui.TEXT);
         String status = busy || !job.isEmpty() ? job : note + "  |  Auto save: ON";
-        g.drawString(font(), Ui.fit(font(), status, width - 214), 6, height - 13, Ui.MUTED);
-    }
-
-    private net.minecraft.client.gui.Font font() {
-        return Minecraft.getInstance().font;
+        g.drawString(font, Ui.fit(font, status, width - 214), 6, height - 13, Ui.MUTED);
     }
 
     @Override

@@ -22,7 +22,7 @@ public final class Jpeg implements AutoCloseable {
         public final int height;
         public final int[] pixels;
 
-        Picture(int width, int height, int[] pixels) {
+        public Picture(int width, int height, int[] pixels) {
             this.width = width;
             this.height = height;
             this.pixels = pixels;
