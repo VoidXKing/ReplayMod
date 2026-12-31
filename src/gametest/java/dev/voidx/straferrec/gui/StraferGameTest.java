@@ -63,6 +63,7 @@ public class StraferGameTest implements FabricClientGameTest {
             check(Library.list().size() == 1, "recording was not saved");
             checkSound(Library.list().get(0).video());
             checkPicture(Library.list().get(0).video(), 0);
+            printReport();
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
 
@@ -157,19 +158,30 @@ public class StraferGameTest implements FabricClientGameTest {
             context.takeScreenshot("12-viewer-two");
             context.setScreen(() -> null);
 
-            // A device where the game's own image comes out black: the window is recorded instead.
-            context.runOnClient(mc -> {
-                check(!StraferRecClient.recorder.isUsingWindow(), "switched to the window without need");
-                Capture.testBlank = true;
-                StraferRecClient.recorder.start();
-            });
-            context.waitFor(mc -> StraferRecClient.recorder.isRecording(), 2000);
-            context.waitFor(mc -> StraferRecClient.recorder.seconds() >= 3, 4000);
-            context.runOnClient(mc -> StraferRecClient.recorder.stop());
-            context.waitFor(mc -> !StraferRecClient.recorder.isSaving(), 4000);
-            context.runOnClient(mc -> check(StraferRecClient.recorder.isUsingWindow(), "black image was not noticed"));
-            checkPicture(Library.list().get(0).video(), 0);
+            // Devices where one way of reading gives black: the recorder must find another.
+            for (int broken : new int[]{1, 2}) {
+                context.waitTicks(30); // file names are made from the time
+                context.runOnClient(mc -> {
+                    Capture.testBroken = broken;
+                    StraferRecClient.recorder.start();
+                });
+                context.waitFor(mc -> StraferRecClient.recorder.isRecording(), 2000);
+                context.waitFor(mc -> StraferRecClient.recorder.seconds() >= 3, 4000);
+                context.runOnClient(mc -> StraferRecClient.recorder.stop());
+                context.waitFor(mc -> !StraferRecClient.recorder.isSaving(), 4000);
+                checkPicture(Library.list().get(0).video(), 0);
+                printReport();
+            }
 
+        }
+    }
+
+    private static void printReport() {
+        try {
+            Files.readAllLines(Library.ROOT.resolve("capture-report.txt"))
+                    .forEach(line -> System.out.println("SPEED report " + line));
+        } catch (IOException e) {
+            throw new AssertionError("no capture report", e);
         }
     }
 

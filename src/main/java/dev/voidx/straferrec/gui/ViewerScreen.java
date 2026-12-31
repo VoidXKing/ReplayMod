@@ -46,7 +46,7 @@ public final class ViewerScreen extends BaseScreen {
     private boolean savingBefore;
 
     public ViewerScreen(Screen parent) {
-        super("Strafer REC Viewer", parent);
+        super("Strafer REC Viewer " + dev.voidx.straferrec.Recorder.version(), parent);
     }
 
     @Override

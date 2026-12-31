@@ -6,7 +6,9 @@ import dev.voidx.straferrec.engine.Capture;
 import dev.voidx.straferrec.engine.Jpeg;
 import dev.voidx.straferrec.media.Avi;
 import dev.voidx.straferrec.media.Mixer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.system.MemoryUtil;
 
@@ -22,6 +24,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * Records what is on the screen, with game sound and the mouse pointer, into an AVI video.
@@ -55,6 +58,8 @@ public final class Recorder {
         volatile long written;
         volatile long lengthFrames;
         volatile boolean closing;
+        volatile int brightest;
+        String graphics;
     }
 
     private long armedUntil;
@@ -64,12 +69,6 @@ public final class Recorder {
     private volatile long messageUntil;
     private long captureNanos;
     private long captures;
-    /** Set when the game's own image comes out black on this device. */
-    private boolean fromWindow;
-    private int blackPictures;
-
-    public boolean isUsingWindow() { return fromWindow; }
-
     public boolean isRecording() { return take != null; }
     public boolean isArmed() { return armedUntil != 0; }
     public boolean isBusy() { return take != null || armedUntil != 0; }
@@ -105,15 +104,20 @@ public final class Recorder {
 
     /** Called on the render thread after each frame is drawn. */
     public void frame() {
-        if (!fromWindow) capture(false);
+        // Normally pictures are taken in shown(); a minimised window never gets that far.
+        if (minimised()) capture(true);
     }
 
     /** Called on the render thread when the frame has reached the window, before it is shown. */
     public void shown() {
-        if (fromWindow) capture(true);
+        if (!minimised()) capture(false);
     }
 
-    private void capture(boolean window) {
+    private static boolean minimised() {
+        return GLFW.glfwGetWindowAttrib(Minecraft.getInstance().getWindow().handle(), GLFW.GLFW_ICONIFIED) != 0;
+    }
+
+    private void capture(boolean minimised) {
         if (armedUntil != 0) {
             if (System.currentTimeMillis() < armedUntil) return;
             armedUntil = 0;
@@ -122,6 +126,7 @@ public final class Recorder {
         }
         Take t = take;
         if (t == null) return;
+        t.capture.poll();
         long index = (long) (seconds() * t.fps);
         // Most game frames cost nothing: a picture is only taken at the video's frame rate.
         if (index <= t.last || t.free.isEmpty()) return;
@@ -135,39 +140,15 @@ public final class Recorder {
         // Any window size is scaled into the video, so resizing never stops the recording.
         RenderTarget screen = mc.getMainRenderTarget();
         Consumer<ByteBuffer> done = pixels -> {
-            if (!t.closing && lookForBlack(pixels, t.width, t.height, window)) {
-                t.free.offer(pixels);
-                return;
-            }
             frame.pixels = pixels;
             if (t.closing || !t.queue.offer(frame)) t.free.offer(pixels);
         };
-        boolean taken = window
-                ? t.capture.takeWindow(mc.getWindow().getWidth(), mc.getWindow().getHeight(), t.free::poll, done)
-                : t.capture.take(screen, t.free::poll, done);
-        if (taken) t.last = index;
+        if (t.capture.take(screen, mc.getWindow().getWidth(), mc.getWindow().getHeight(), minimised,
+                t.free::poll, done)) {
+            t.last = index;
+        }
         captureNanos += System.nanoTime() - before;
         captures++;
-    }
-
-    /**
-     * Switches to copying the window when the game's image stays completely black. Returns true
-     * for a picture that should be thrown away.
-     */
-    private boolean lookForBlack(ByteBuffer pixels, int width, int height, boolean window) {
-        if (window || fromWindow) return false;
-        int step = Math.max(1, width * height / 2000) | 1;
-        for (int i = 0; i < width * height; i += step) {
-            if ((pixels.getInt(i * 4) & 0x00F0F0F0) != 0) {
-                blackPictures = 0;
-                return false;
-            }
-        }
-        if (++blackPictures >= 5) {
-            fromWindow = true;
-            StraferRecClient.LOG.warn("The game's image is black here; recording the window instead");
-        }
-        return true;
     }
 
     private void begin() {
@@ -179,6 +160,7 @@ public final class Recorder {
         t.clip.created = System.currentTimeMillis();
         t.clip.ext = "avi";
         t.fps = settings.fps();
+        t.graphics = GL11.glGetString(GL11.GL_RENDERER) + " / OpenGL " + GL11.glGetString(GL11.GL_VERSION);
         t.quality = Jpeg.quality(settings.quality);
         int height = Math.min(settings.height(), screen.height) & ~3;
         int width = (int) Math.round(screen.width * (height / (double) screen.height)) & ~3;
@@ -202,9 +184,6 @@ public final class Recorder {
         }
         captureNanos = 0;
         captures = 0;
-        blackPictures = 0;
-        StraferRecClient.LOG.info("Recording {}x{} at {} fps on {} / {}", t.width, t.height, t.fps,
-                GL11.glGetString(GL11.GL_RENDERER), GL11.glGetString(GL11.GL_VERSION));
         t.writer = new Thread(() -> write(t), "strafer-rec-writer");
         // The game always goes first.
         t.writer.setPriority(Thread.NORM_PRIORITY - 2);
@@ -221,6 +200,7 @@ public final class Recorder {
                 Frame frame = t.queue.poll(50, TimeUnit.MILLISECONDS);
                 if (frame == null) continue;
                 ByteBuffer pixels = frame.pixels;
+                t.brightest = Math.max(t.brightest, Capture.lit(pixels));
                 if (frame.cursor) {
                     pointer(MemoryUtil.memAddress(pixels, 0), t.width, t.height,
                             frame.cursorX * t.width, frame.cursorY * t.height);
@@ -290,6 +270,30 @@ public final class Recorder {
         }
     }
 
+    /** A small text file that tells what happened, for when a video looks wrong. */
+    private void report(Take t) {
+        List<String> lines = new ArrayList<>();
+        FabricLoader loader = FabricLoader.getInstance();
+        lines.add("Strafer REC " + version());
+        lines.add("video " + t.width + "x" + t.height + " at " + t.fps + " fps, " + t.written + " pictures, brightest "
+                + t.brightest + "% lit");
+        lines.add(t.graphics);
+        lines.addAll(t.capture.report());
+        lines.add("mods: " + loader.getAllMods().stream().map(m -> m.getMetadata().getId())
+                .filter(id -> !id.startsWith("fabric-")).sorted().collect(Collectors.joining(", ")));
+        lines.forEach(line -> StraferRecClient.LOG.info("capture: {}", line));
+        try {
+            Files.write(Library.ROOT.resolve("capture-report.txt"), lines);
+        } catch (IOException e) {
+            StraferRecClient.LOG.warn("Report not written", e);
+        }
+    }
+
+    public static String version() {
+        return FabricLoader.getInstance().getModContainer("strafer_rec")
+                .map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("?");
+    }
+
     public void stop() {
         armedUntil = 0;
         Take t = take;
@@ -337,7 +341,8 @@ public final class Recorder {
             t.avi.close();
             Files.move(t.part, t.clip.video(), StandardCopyOption.REPLACE_EXISTING);
             Library.save(t.clip);
-            say("Video saved");
+            report(t);
+            say(t.brightest == 0 ? "Video is black - send capture-report.txt" : "Video saved");
         } catch (IOException e) {
             StraferRecClient.LOG.error("Saving failed", e);
             say("Video was not saved");
