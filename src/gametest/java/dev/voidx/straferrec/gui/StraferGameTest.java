@@ -1,5 +1,6 @@
 package dev.voidx.straferrec.gui;
 
+import dev.voidx.straferrec.engine.Capture;
 import dev.voidx.straferrec.Library;
 import dev.voidx.straferrec.StraferRecClient;
 import dev.voidx.straferrec.engine.Jpeg;
@@ -155,6 +156,19 @@ public class StraferGameTest implements FabricClientGameTest {
             context.waitTicks(10);
             context.takeScreenshot("12-viewer-two");
             context.setScreen(() -> null);
+
+            // A device where the game's own image comes out black: the window is recorded instead.
+            context.runOnClient(mc -> {
+                check(!StraferRecClient.recorder.isUsingWindow(), "switched to the window without need");
+                Capture.testBlank = true;
+                StraferRecClient.recorder.start();
+            });
+            context.waitFor(mc -> StraferRecClient.recorder.isRecording(), 2000);
+            context.waitFor(mc -> StraferRecClient.recorder.seconds() >= 3, 4000);
+            context.runOnClient(mc -> StraferRecClient.recorder.stop());
+            context.waitFor(mc -> !StraferRecClient.recorder.isSaving(), 4000);
+            context.runOnClient(mc -> check(StraferRecClient.recorder.isUsingWindow(), "black image was not noticed"));
+            checkPicture(Library.list().get(0).video(), 0);
 
         }
     }
