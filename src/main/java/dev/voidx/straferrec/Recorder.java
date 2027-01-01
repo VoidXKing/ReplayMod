@@ -59,6 +59,7 @@ public final class Recorder {
         volatile long lengthFrames;
         volatile boolean closing;
         volatile int brightest;
+        boolean full;
         String graphics;
     }
 
@@ -134,7 +135,7 @@ public final class Recorder {
         Minecraft mc = Minecraft.getInstance();
         Frame frame = new Frame();
         frame.index = index;
-        frame.cursor = !mc.mouseHandler.isMouseGrabbed();
+        frame.cursor = StraferRecClient.settings.pointer && !mc.mouseHandler.isMouseGrabbed();
         frame.cursorX = mc.mouseHandler.xpos() / Math.max(1, mc.getWindow().getScreenWidth());
         frame.cursorY = mc.mouseHandler.ypos() / Math.max(1, mc.getWindow().getScreenHeight());
         // Any window size is scaled into the video, so resizing never stops the recording.
@@ -225,7 +226,15 @@ public final class Recorder {
                 if (!thumbnail && t.closing) thumbnail(pixels, t.width, t.height, t.clip.thumb());
                 t.free.offer(pixels);
                 // AVI files must stay below 2 GB.
-                if (t.avi.bytes() > 1_700_000_000L) Minecraft.getInstance().execute(this::stop);
+                if (t.avi.bytes() > 1_700_000_000L && !t.full) {
+                    // One file cannot grow further: carry on in a new one.
+                    t.full = true;
+                    Minecraft.getInstance().execute(() -> {
+                        if (take != t) return;
+                        stop();
+                        begin();
+                    });
+                }
             }
             // The screen may have stood still at the end (minimised window).
             while (t.written > 0 && t.written < t.lengthFrames) {
@@ -327,7 +336,7 @@ public final class Recorder {
                 return;
             }
             t.clip.seconds = t.written / (double) t.fps;
-            if (!sounds.isEmpty()) {
+            if (!sounds.isEmpty() && StraferRecClient.settings.gameSound) {
                 try {
                     Mixer.mix(sounds, t.clip.seconds, wav);
                     try (InputStream in = Files.newInputStream(wav)) {

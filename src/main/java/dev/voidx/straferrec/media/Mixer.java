@@ -39,6 +39,8 @@ public final class Mixer {
         public float right = 1;
         public float pitch = 1;
         public boolean loop;
+        public double fadeIn;                           // seconds
+        public double fadeOut;                          // needs a finite end
         public Supplier<Pcm> sound;
     }
 
@@ -122,8 +124,14 @@ public final class Mixer {
                     double stop = v.event.end * RATE - block;
                     for (int i = from; i < count && i < stop && !v.done; i++) {
                         float t = (float) v.part;
-                        mixed[i * 2] += (v.aLeft + (v.bLeft - v.aLeft) * t) * v.event.left;
-                        mixed[i * 2 + 1] += (v.aRight + (v.bRight - v.aRight) * t) * v.event.right;
+                        float gain = 1;
+                        if (v.event.fadeIn > 0 || v.event.fadeOut > 0) {
+                            double now = (block + i) / (double) RATE;
+                            if (v.event.fadeIn > 0) gain *= clampGain((now - v.event.start) / v.event.fadeIn);
+                            if (v.event.fadeOut > 0) gain *= clampGain((v.event.end - now) / v.event.fadeOut);
+                        }
+                        mixed[i * 2] += (v.aLeft + (v.bLeft - v.aLeft) * t) * v.event.left * gain;
+                        mixed[i * 2 + 1] += (v.aRight + (v.bRight - v.aRight) * t) * v.event.right * gain;
                         v.advance();
                     }
                 }
@@ -143,6 +151,10 @@ public final class Mixer {
         } finally {
             for (Voice v : voices) v.pcm.close();
         }
+    }
+
+    private static float clampGain(double v) {
+        return (float) Math.max(0, Math.min(1, v));
     }
 
     private static byte[] header(int bytes) {

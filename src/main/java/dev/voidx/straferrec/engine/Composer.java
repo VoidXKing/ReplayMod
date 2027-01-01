@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -34,6 +35,8 @@ public final class Composer implements AutoCloseable {
     private Avi.Reader lastReader;
     private int lastPicture = -1;
     private Jpeg.Picture cached;
+    private int[] otherOut;
+    private String otherKey = "";
 
     public Composer(Project project, int width, int height, Effects.Font font) {
         this.project = project;
@@ -73,8 +76,8 @@ public final class Composer implements AutoCloseable {
         int i = project.indexAt(time);
         Project.Segment s = project.segments.get(i);
         Avi.Reader r = reader(s.file);
-        boolean plain = s.look == 0 && s.shader == 0 && s.blur == 0 && s.opacity >= 100 && s.transition == 0
-                && project.picture.isEmpty() && titlesAt(time).length == 0 && r.width == width && r.height == height;
+        boolean plain = s.plain() && project.picture.isEmpty() && titlesAt(time).length == 0
+                && r.width == width && r.height == height;
         if (!plain) return null;
         hasPrevious = false;
         return r.jpeg(r.picture((int) (project.sourceTime(i, time) * r.fps)));
@@ -83,6 +86,13 @@ public final class Composer implements AutoCloseable {
     public int[] frame(double time) throws IOException {
         int i = project.indexAt(time);
         Project.Segment s = project.segments.get(i);
+        double into = time - project.startOf(i);
+        double length = 0.6;
+        double progress = s.transition == 0 ? 1 : Math.max(0, Math.min(1, into / Math.min(length, s.length())));
+        int[] last = null;
+        if (s.transition == 6 && progress < 1 && i > 0) {
+            last = other(i - 1, Math.max(0, project.startOf(i) - 0.04));
+        }
         Avi.Reader r = reader(s.file);
         int index = r.picture((int) (project.sourceTime(i, time) * r.fps));
         if (r != lastReader || index != lastPicture) {
@@ -90,9 +100,14 @@ public final class Composer implements AutoCloseable {
             lastReader = r;
             lastPicture = index;
         }
-        fit(cached);
+        double zoom = s.transition == 3 ? 1 + (1 - progress) * 0.8 : 1;
+        int slide = s.transition == 4 ? (int) ((1 - progress) * width) : 0;
+        place(cached, s, out, zoom, slide);
+        int frame = (int) (time * 30);
         effects.look(out, s.look);
+        effects.adjust(out, s.brightness, s.contrast, s.saturation, s.warmth);
         effects.shader(out, s.shader);
+        effects.effect(out, s.effect, s.strength, frame);
         if (s.blur > 0) {
             if (hasPrevious) effects.trail(out, previous, s.blur);
             System.arraycopy(out, 0, previous, 0, out.length);
@@ -102,13 +117,20 @@ public final class Composer implements AutoCloseable {
         }
         double fade = 1;
         if (s.transition == 1) {
-            double into = time - project.startOf(i);
+            // Fades in at the start of the part and out at its end.
             fade = Math.max(0, Math.min(1, Math.min(into, s.length() - into) / 0.4));
+        } else if (progress < 1) {
+            if (s.transition == 2) effects.adjust(out, (int) (100 * (1 - progress)), (int) (-100 * (1 - progress)), 0, 0);
+            if (s.transition == 5) {
+                for (int y = 0; y < height; y++) {
+                    Arrays.fill(out, y * width + (int) (width * progress), (y + 1) * width, 0xFF000000);
+                }
+            }
+            if (s.transition == 6 && last != null) effects.mix(out, last, (int) (256 * (1 - progress)));
+            if (s.transition == 7) effects.soften(out, (int) ((1 - progress) * height / 20));
         }
         effects.dim(out, (int) (256 * fade * s.opacity / 100.0));
-        for (Project.Title t : titlesAt(time)) {
-            effects.text(out, font, t.text, t.size, t.position, Project.COLORS[t.color], t.font);
-        }
+        for (Project.Title t : titlesAt(time)) title(t, time);
         if (!project.picture.isEmpty()) {
             if (!logoTried) {
                 logoTried = true;
@@ -118,26 +140,112 @@ public final class Composer implements AutoCloseable {
                     StraferRecClient.LOG.warn("Logo could not be read", e);
                 }
             }
-            if (logo != null) effects.logo(out, logo.pixels, logo.width, logo.height);
+            if (logo != null) {
+                effects.logo(out, logo.pixels, logo.width, logo.height, project.pictureSize, project.pictureSpot);
+            }
         }
         return out;
     }
 
-    /** Scales into the output, with black bars when the shape differs. */
-    private void fit(Jpeg.Picture p) {
-        if (p.width == width && p.height == height) {
-            System.arraycopy(p.pixels, 0, out, 0, out.length);
+    private void title(Project.Title t, double time) {
+        double in = Math.max(0, Math.min(1, (time - t.start) / 0.4));
+        double left = Math.max(0, Math.min(1, (t.end - time) / 0.4));
+        String text = t.text;
+        int alpha = 256;
+        double grow = 1;
+        int shift = 0;
+        switch (t.animation) {
+            case 1 -> alpha = (int) (256 * Math.min(in, left));
+            case 2 -> text = text.substring(0, Math.max(0, Math.min(text.length(),
+                    (int) Math.ceil((time - t.start) * 14))));
+            case 3 -> {
+                double x = Math.max(0, Math.min(1, (time - t.start) / 0.3));
+                grow = x < 1 ? 0.4 + 0.9 * x - 0.3 * x * x : 1;
+            }
+            case 4 -> {
+                shift = (int) ((1 - in) * height / 5);
+                alpha = (int) (256 * Math.min(1, in * 2));
+            }
+            default -> { }
+        }
+        effects.text(out, font, text, t.size, t.position, Project.COLORS[t.color % Project.COLORS.length], t.font,
+                t.moveX * width / 100, t.moveY * height / 100 + shift, grow, alpha);
+    }
+
+    /** The last picture of another part, for a dissolve. */
+    private int[] other(int index, double time) throws IOException {
+        Project.Segment s = project.segments.get(index);
+        Avi.Reader r = reader(s.file);
+        int picture = r.picture((int) (project.sourceTime(index, time) * r.fps));
+        String key = s.file + "#" + picture;
+        if (!key.equals(otherKey)) {
+            Jpeg.Picture p = jpeg.decode(r.jpeg(picture));
+            if (otherOut == null) otherOut = new int[width * height];
+            place(p, s, otherOut, 1, 0);
+            effects.look(otherOut, s.look);
+            effects.adjust(otherOut, s.brightness, s.contrast, s.saturation, s.warmth);
+            effects.shader(otherOut, s.shader);
+            otherKey = key;
+        }
+        return otherOut;
+    }
+
+    /**
+     * Draws the recorded picture into the output: turned, mirrored, zoomed and moved, filling
+     * the output shape or leaving black bars.
+     */
+    private void place(Jpeg.Picture p, Project.Segment s, int[] to, double extraZoom, int slide) {
+        boolean turned = (s.rotate & 1) == 1;
+        double w = turned ? p.height : p.width;
+        double h = turned ? p.width : p.height;
+        boolean fill = project.aspect != 0 && project.fill;
+        double scale = (fill ? Math.max(width / w, height / h) : Math.min(width / w, height / h))
+                * s.zoom / 100.0 * extraZoom;
+        double pw = w * scale;
+        double ph = h * scale;
+        if (s.rotate == 0 && !s.flipH && !s.flipV && slide == 0 && p.width == width && p.height == height
+                && Math.abs(scale - 1) < 0.001) {
+            System.arraycopy(p.pixels, 0, to, 0, to.length);
             return;
         }
-        int w = Math.min(width, p.width * height / p.height);
-        int h = Math.min(height, p.height * width / p.width);
-        int left = (width - w) / 2;
-        int top = (height - h) / 2;
-        java.util.Arrays.fill(out, 0xFF000000);
-        for (int y = 0; y < h; y++) {
-            int row = y * p.height / h * p.width;
-            for (int x = 0; x < w; x++) out[(top + y) * width + left + x] = p.pixels[row + x * p.width / w];
+        double left = (width - pw) / 2 + s.panX / 100.0 * Math.abs(pw - width) / 2 + slide;
+        double top = (height - ph) / 2 + s.panY / 100.0 * Math.abs(ph - height) / 2;
+        int r = s.rotate & 3;
+        int[] across = new int[width];
+        for (int x = 0; x < width; x++) {
+            double u = (x + 0.5 - left) / pw;
+            if (u < 0 || u >= 1) {
+                across[x] = -1;
+                continue;
+            }
+            if (s.flipH) u = 1 - u;
+            across[x] = switch (r) {
+                case 1 -> clip((1 - u) * p.height, p.height) * p.width;
+                case 2 -> clip((1 - u) * p.width, p.width);
+                case 3 -> clip(u * p.height, p.height) * p.width;
+                default -> clip(u * p.width, p.width);
+            };
         }
+        for (int y = 0; y < height; y++) {
+            double v = (y + 0.5 - top) / ph;
+            int row = y * width;
+            if (v < 0 || v >= 1) {
+                Arrays.fill(to, row, row + width, 0xFF000000);
+                continue;
+            }
+            if (s.flipV) v = 1 - v;
+            int down = switch (r) {
+                case 1 -> clip(v * p.width, p.width);
+                case 2 -> clip((1 - v) * p.height, p.height) * p.width;
+                case 3 -> clip((1 - v) * p.width, p.width);
+                default -> clip(v * p.height, p.height) * p.width;
+            };
+            for (int x = 0; x < width; x++) to[row + x] = across[x] < 0 ? 0xFF000000 : p.pixels[across[x] + down];
+        }
+    }
+
+    private static int clip(double v, int size) {
+        return Math.max(0, Math.min(size - 1, (int) v));
     }
 
     @Override

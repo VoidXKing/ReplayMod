@@ -83,12 +83,13 @@ public final class ViewerScreen extends BaseScreen {
                 rebuildWidgets();
             }).selected(() -> tab == index);
         }
-        button(10, height - 72, 96, 18, () -> StraferRecClient.recorder.isBusy() ? "Stop recording" : "Record (F8)", () -> {
+        button(10, height - 93, 96, 18, () -> StraferRecClient.recorder.isBusy() ? "Stop recording" : "Record (F8)", () -> {
             boolean start = !StraferRecClient.recorder.isBusy();
             StraferRecClient.recorder.toggle();
             if (start && minecraft.level != null) minecraft.setScreen(null);
         });
-        button(10, height - 51, 96, 18, "Settings", () -> minecraft.setScreen(new SettingsScreen(this)));
+        button(10, height - 72, 96, 18, "Settings", () -> minecraft.setScreen(new SettingsScreen(this)));
+        button(10, height - 51, 96, 18, "Shader Packs", () -> minecraft.setScreen(new ShaderScreen(this)));
         button(10, height - 30, 96, 18, "Folder", () -> {
             Library.folders();
             Util.getPlatform().openPath(Library.ROOT);
@@ -136,6 +137,8 @@ public final class ViewerScreen extends BaseScreen {
             rebuildWidgets();
         });
         button(width - 100, height - 29, 88, 18, "Import video", this::importVideos);
+        button(width - 138, height - 29, 36, 18, "About", () -> minecraft.setScreen(new AboutScreen(this)));
+        button(width - 176, height - 29, 36, 18, "Guide", () -> minecraft.setScreen(new GuideScreen(this)));
     }
 
     static String name(Library.Clip c) {
@@ -272,8 +275,10 @@ public final class ViewerScreen extends BaseScreen {
             Ui.box(g, 112, 36 + i * ROW, width - 122, ROW - 3, Ui.CARD);
         }
         super.render(g, mouseX, mouseY, delta);
-        g.drawString(font, "Storage used", 12, 124, Ui.MUTED);
-        g.drawString(font, String.format("%.1f MB", total / 1e6), 12, 135, Ui.TEXT);
+        if (height >= 240) {
+            g.drawString(font, "Storage used", 12, 123, Ui.MUTED);
+            g.drawString(font, String.format("%.1f MB", total / 1e6), 12, 134, Ui.TEXT);
+        }
         for (int i = 0; i < rows && page * rows + i < shown.size(); i++) {
             Library.Clip c = shown.get(page * rows + i);
             int y = 36 + i * ROW;
@@ -294,7 +299,7 @@ public final class ViewerScreen extends BaseScreen {
         String status = StraferRecClient.recorder.isSaving() ? "Saving video..."
                 : !StraferRecClient.recorder.message().isEmpty() ? StraferRecClient.recorder.message()
                 : shown.isEmpty() ? "No videos yet. Press F8 in a world." : "";
-        g.drawString(font, Ui.fit(font, status, width - 270), 164, height - 24, Ui.MUTED);
+        g.drawString(font, Ui.fit(font, status, width - 346), 164, height - 24, Ui.MUTED);
     }
 
     @Override

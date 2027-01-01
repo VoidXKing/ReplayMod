@@ -54,7 +54,7 @@ final class Timeline extends AbstractWidget {
             int b = at(start + s.length());
             g.fill(a, getY() + 10, b - 1, getY() + 20, i % 2 == 0 ? 0xFF3B82A0 : 0xFF4A9E6B);
             if (s.speed != 1) g.drawString(font, s.speed + "x", a + 2, getY() + 11, Ui.TEXT);
-            if (s.look != 0 || s.blur != 0 || s.transition != 0) {
+            if (s.look != 0 || s.shader != 0 || s.effect != 0 || s.blur != 0 || s.transition != 0) {
                 int c = (a + b) / 2;
                 for (int d = 0; d < 4; d++) {
                     g.fill(c - d, getY() + 22 + d, c + d + 1, getY() + 23 + d, 0xFFC084FC);
@@ -71,6 +71,7 @@ final class Timeline extends AbstractWidget {
         }
         if (!p.music.isEmpty()) g.fill(at(0), getY() + 45, at(p.duration()), getY() + 50, 0xFF2F9E55);
         for (Project.Sound s : p.sounds) g.fill(at(s.at), getY() + 43, at(s.at) + 4, getY() + 52, 0xFFFFD166);
+        for (double chapter : p.chapters) g.fill(at(chapter), getY() + 1, at(chapter) + 2, getY() + 10, 0xFF4ADE80);
         if (editor.cutFrom >= 0) {
             g.fill(at(Math.min(editor.cutFrom, editor.position)), getY() + 10,
                     at(Math.max(editor.cutFrom, editor.position)), getY() + 20, 0x90E11D48);
@@ -84,8 +85,6 @@ final class Timeline extends AbstractWidget {
         editor.seek(first() + Math.max(0, Math.min(1, part)) * visible());
     }
 
-    private double pending = -1;
-
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         seek(event.x());
@@ -93,13 +92,7 @@ final class Timeline extends AbstractWidget {
 
     @Override
     protected void onDrag(MouseButtonEvent event, double dragX, double dragY) {
-        pending = event.x();
-    }
-
-    @Override
-    public void onRelease(MouseButtonEvent event) {
-        if (pending >= 0) seek(pending);
-        pending = -1;
+        seek(event.x());
     }
 
     @Override

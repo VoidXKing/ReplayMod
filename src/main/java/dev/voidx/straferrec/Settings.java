@@ -16,6 +16,12 @@ public final class Settings {
     public boolean countdown = false;
     public boolean indicator = false;
     public boolean autoRecord = false;
+    public boolean pointer = true;
+    public boolean gameSound = true;
+
+    /** 0 means automatic. */
+    public static final int[] FPS = {0, 15, 20, 24, 30, 48, 60, 90, 120, 144, 165, 200};
+    public static final int[] HEIGHTS = {0, 144, 240, 360, 480, 720, 900, 1080};
     public String ffmpegPath = "";
 
     public static Settings load() {
@@ -26,8 +32,8 @@ public final class Settings {
             StraferRecClient.LOG.warn("Settings could not be read, using defaults", e);
         }
         if (s == null) s = new Settings();
-        if (s.fps != 20 && s.fps != 30) s.fps = 0;
-        if (s.height != 360 && s.height != 480 && s.height != 720) s.height = 0;
+        if (s.fps != 0) s.fps = Math.max(10, Math.min(200, s.fps));
+        if (s.height != 0) s.height = Math.max(144, Math.min(1080, s.height));
         s.quality = Math.max(0, Math.min(2, s.quality));
         if (s.ffmpegPath == null || s.ffmpegPath.equals("ffmpeg")) s.ffmpegPath = "";
         return s;

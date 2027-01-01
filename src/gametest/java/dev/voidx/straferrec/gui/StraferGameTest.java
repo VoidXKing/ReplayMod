@@ -1,6 +1,11 @@
 package dev.voidx.straferrec.gui;
 
 import dev.voidx.straferrec.engine.Capture;
+import dev.voidx.straferrec.shaders.ShaderPacks;
+import dev.voidx.straferrec.media.Srt;
+import dev.voidx.straferrec.media.Project;
+import dev.voidx.straferrec.media.Effects;
+import dev.voidx.straferrec.engine.Composer;
 import dev.voidx.straferrec.Library;
 import dev.voidx.straferrec.StraferRecClient;
 import dev.voidx.straferrec.engine.Jpeg;
@@ -86,72 +91,149 @@ public class StraferGameTest implements FabricClientGameTest {
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.waitTicks(5);
-            click(context, "Split");
+            tool(context, "Clip", "Split");
             expectParts(context, 2);
-            click(context, "Copy");
-            click(context, "Paste");
+            tool(context, "Clip", "Copy");
+            tool(context, "Clip", "Paste");
             expectParts(context, 3);
-            click(context, "Delete");
+            tool(context, "Clip", "Delete");
             expectParts(context, 2);
             click(context, "Undo");
             expectParts(context, 3);
             click(context, "Redo");
             expectParts(context, 2);
-            click(context, "Speed");
-            click(context, "Filter");
-            click(context, "Trans");
-            click(context, "Effect");
-            click(context, "Volume");
-            click(context, "Cut");
+            tool(context, "Clip", "Move >");
+            tool(context, "Clip", "Reverse");
+            tool(context, "Clip", "Forward");
+            tool(context, "Clip", "Freeze 2s");
+            click(context, "Undo");
+            tool(context, "Clip", "Speed");
+            tool(context, "Clip", "Cut");
             context.getInput().pressKey(GLFW.GLFW_KEY_RIGHT);
             context.waitTicks(5);
-            click(context, "Cut");
-            click(context, "Z+");
-            click(context, "Z-");
-            click(context, "Fit");
-            click(context, "Text");
-            context.waitTicks(20);
+            tool(context, "Clip", "Cut to here");
+            tool(context, "Clip", "Zoom +");
+            tool(context, "Clip", "Zoom -");
+            tool(context, "Frame", "Turn");
+            tool(context, "Frame", "Reset");
+            tool(context, "Frame", "Mirror");
+            tool(context, "Frame", "+");
+            context.waitTicks(10);
+            context.takeScreenshot("06b-editor-frame");
+            tool(context, "Color", "Filter");
+            tool(context, "Color", "Mood");
+            tool(context, "Color", "+");
+            tool(context, "Color", "Use on all parts");
+            context.waitTicks(10);
+            context.takeScreenshot("06c-editor-color");
+            tool(context, "FX", "Effect:");
+            tool(context, "FX", "Transition");
+            context.waitTicks(10);
+            context.takeScreenshot("06d-editor-fx");
+            tool(context, "Text", "Subscribe");
+            tool(context, "Text", "Anim");
+            tool(context, "Text", "White");
+            context.waitTicks(30);
             context.takeScreenshot("07-editor-text");
-            click(context, "Shader");
-            click(context, "SFX");
-            click(context, "Add SFX");
+            tool(context, "Text", "Save SRT");
+            tool(context, "Audio", "Fade in");
+            tool(context, "Audio", "Add SFX");
             click(context, "Game: Level up");
-            click(context, "Add music");
-            context.runOnClient(mc -> {
-                for (var child : mc.screen.children()) {
-                    if (child instanceof AbstractWidget w) System.out.println("MUSIC " + w.getMessage().getString());
-                }
-            });
+            tool(context, "Audio", "Add music");
             clickStartingWith(context, "Game: ");
             context.runOnClient(mc -> check(mc.screen instanceof EditorScreen e && e.project.sounds.size() == 1
                     && !e.project.music.isEmpty(), "sound was not added"));
             click(context, "Play");
             context.waitTicks(60);
             context.takeScreenshot("07b-editor-sound");
-            click(context, "Stop");
-            click(context, "Text");
-            click(context, "Merge");
+            click(context, "Pause");
+            tool(context, "Clip", "Join video");
             context.waitTicks(5);
             context.takeScreenshot("08-picker");
             click(context, "Cancel");
-            click(context, "Shot");
+            tool(context, "Out", "Chapter");
+            tool(context, "Out", "Copy list");
+            tool(context, "Out", "Thumbnail");
+            tool(context, "Out", "YouTube Shorts");
+            context.waitTicks(10);
+            context.takeScreenshot("08b-editor-shorts");
+            click(context, "Save");
+            context.waitTicks(2);
+            context.takeScreenshot("08c-saved");
             click(context, "Export");
-            context.waitFor(mc -> Library.list().size() == 2, 12000);
+            context.takeScreenshot("09a-loading");
+            context.waitFor(mc -> ExportJob.current != null && !ExportJob.current.running(), 12000);
+            context.runOnClient(mc -> check(ExportJob.current.done, "export: " + ExportJob.current.error));
             context.waitTicks(5);
             context.takeScreenshot("09-exported");
-            checkSound(Library.list().get(0).video());
-            // Only the fade in the edit may be dark.
-            checkPicture(Library.list().get(0).video(), 4);
+            check(Library.list().size() == 2, "export not listed");
+            Library.Clip exported = Library.list().get(0);
+            check(exported.width < exported.height, "Shorts video is not tall");
+            checkSound(exported.video());
+            // Only fades may be dark.
+            checkPicture(exported.video(), 6);
+            click(context, "Back");
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
 
             click(context, "?");
             context.waitTicks(5);
-            context.takeScreenshot("10-help");
-            click(context, "OK");
-            click(context, "S");
+            context.takeScreenshot("10-guide");
+            click(context, "Files");
+            context.waitTicks(5);
+            context.takeScreenshot("10b-files");
+            click(context, "About");
+            context.waitTicks(5);
+            context.takeScreenshot("10c-about");
+            context.setScreen(() -> new SettingsScreen(null));
             context.waitTicks(5);
             context.takeScreenshot("11-settings");
+            checkEveryOption(context);
+
+            // Shader packs: a real search and download from Modrinth.
+            context.setScreen(() -> new ShaderScreen(null));
+            context.waitTicks(5);
+            context.takeScreenshot("11b-shaders");
+            click(context, "Download");
+            context.waitFor(mc -> has(mc, "Download", 2), 1200);
+            context.waitTicks(5);
+            context.takeScreenshot("11c-shader-search");
+            context.runOnClient(mc -> {
+                int seen = 0;
+                for (var child : mc.screen.children()) {
+                    // The second "Download" is the first result; the first is the tab.
+                    if (child instanceof AbstractWidget w && w.getMessage().getString().equals("Download") && seen++ == 1) {
+                        var event = new MouseButtonEvent(w.getX() + 3, w.getY() + 3, new MouseButtonInfo(0, 0));
+                        mc.screen.mouseClicked(event, false);
+                        break;
+                    }
+                }
+            });
+            context.waitFor(mc -> !ShaderPacks.list().isEmpty(), 2400);
+            check(ShaderPacks.isShaderPack(ShaderPacks.FOLDER.resolve(ShaderPacks.list().get(0))), "not a shader pack");
+            System.out.println("SPEED shader downloaded " + ShaderPacks.list());
+            click(context, "My shaders");
+            context.waitTicks(5);
+            context.takeScreenshot("11d-my-shaders");
+
+            // The highest settings.
+            context.setScreen(() -> null);
+            context.waitTicks(30);
+            context.runOnClient(mc -> {
+                StraferRecClient.settings.fps = 200;
+                StraferRecClient.settings.height = 1080;
+                StraferRecClient.recorder.start();
+            });
+            context.waitFor(mc -> StraferRecClient.recorder.isRecording(), 2000);
+            context.waitFor(mc -> StraferRecClient.recorder.seconds() >= 2, 4000);
+            context.runOnClient(mc -> StraferRecClient.recorder.stop());
+            context.waitFor(mc -> !StraferRecClient.recorder.isSaving(), 4000);
+            checkPicture(Library.list().get(0).video(), 0);
+            printReport();
+            context.runOnClient(mc -> {
+                StraferRecClient.settings.fps = 0;
+                StraferRecClient.settings.height = 0;
+            });
 
             context.setScreen(() -> new ViewerScreen(null));
             context.waitTicks(10);
@@ -174,6 +256,83 @@ public class StraferGameTest implements FabricClientGameTest {
             }
 
         }
+    }
+
+    /** Draws a picture with every effect, transition, text style and shape. */
+    private static void checkEveryOption(ClientGameTestContext context) {
+        Library.Clip clip = Library.list().stream().filter(c -> !c.name.equals("My Edit")).findFirst().orElseThrow();
+        Effects.Font font = context.computeOnClient(mc -> Composer.gameFont());
+        int tried = 0;
+        int most = Math.max(Project.EFFECTS.length, Math.max(Project.LOOKS.length, Project.TRANSITIONS.length));
+        for (int i = 0; i < most; i++) {
+            Project p = new Project();
+            p.segments.add(new Project.Segment(clip.video().toString(), 0, 2));
+            Project.Segment second = new Project.Segment(clip.video().toString(), 2, 4);
+            second.effect = i % Project.EFFECTS.length;
+            second.look = i % Project.LOOKS.length;
+            second.shader = i % Project.SHADERS.length;
+            second.transition = i % Project.TRANSITIONS.length;
+            second.rotate = i % 4;
+            second.flipH = i % 2 == 0;
+            second.zoom = 100 + i * 10;
+            second.panX = i * 10 - 60;
+            second.brightness = 10;
+            second.blur = i % 3;
+            p.segments.add(second);
+            Project.Title t = new Project.Title();
+            t.start = 2;
+            t.end = 4;
+            t.animation = i % Project.ANIMATIONS.length;
+            t.font = i % Project.FONTS.length;
+            t.color = i % Project.COLORS.length;
+            t.size = 1 + i % 5;
+            t.moveY = -90;
+            p.titles.add(t);
+            p.aspect = i % Project.ASPECTS.length;
+            p.fill = i % 2 == 0;
+            p.picture = clip.thumb().toString();
+            p.pictureSpot = i % 9;
+            p.pictureSize = 100;
+            int[] size = p.size(852, 480);
+            try (Composer composer = new Composer(p, size[0], size[1], font)) {
+                for (double time : new double[]{0.5, 2.05, 2.2, 3.9}) {
+                    composer.frame(time);
+                    tried++;
+                }
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+        }
+        System.out.println("PICTURE options drawn " + tried);
+        var titles = Srt.read("1\n00:00:01,000 --> 00:00:02,500\nHello\nthere\n");
+        check(titles.size() == 1 && titles.get(0).text.equals("Hello there") && titles.get(0).end == 2.5, "srt read");
+        check(Srt.write(titles).contains("00:00:01,000 --> 00:00:02,500"), "srt write");
+        Project parts = new Project();
+        parts.segments.add(new Project.Segment("x", 0, 10));
+        parts.segments.get(0).reverse = true;
+        check(parts.split(3) && parts.sourceTime(0, 0) > 9.9 && parts.sourceTime(1, 3) < 7.01, "reversed split");
+        parts.freezeAt(5, 2);
+        check(Math.abs(parts.duration() - 12) < 0.01, "freeze length");
+    }
+
+    private static boolean has(Minecraft mc, String label, int atLeast) {
+        return mc.screen.children().stream().filter(c -> c instanceof AbstractWidget w
+                && w.getMessage().getString().equals(label)).count() >= atLeast;
+    }
+
+    /** Opens a group of the editor, turns pages until the button shows, and clicks it. */
+    private static void tool(ClientGameTestContext context, String group, String start) {
+        click(context, group);
+        for (int page = 0; page < 8; page++) {
+            boolean there = context.computeOnClient(mc -> mc.screen.children().stream()
+                    .anyMatch(c -> c instanceof AbstractWidget w && w.getMessage().getString().startsWith(start)));
+            if (there) {
+                clickStartingWith(context, start);
+                return;
+            }
+            clickStartingWith(context, "More ");
+        }
+        throw new AssertionError("no tool " + start + " in " + group);
     }
 
     private static void printReport() {

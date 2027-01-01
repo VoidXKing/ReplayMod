@@ -84,12 +84,14 @@ public final class Sounds {
         double total = p.duration();
         double start = 0;
         for (Project.Segment s : p.segments) {
-            if (s.volume > 0) {
+            if (s.volume > 0 && !s.freeze && !s.reverse) {
                 Mixer.Event e = new Mixer.Event();
                 e.start = start;
                 e.end = start + s.length();
                 e.left = e.right = s.volume / 100f;
                 e.pitch = (float) s.speed;
+                if (s.fadeIn) e.fadeIn = Math.min(1, s.length() / 2);
+                if (s.fadeOut) e.fadeOut = Math.min(1, s.length() / 2);
                 e.sound = () -> Sources.avi(Path.of(s.file), s.in);
                 events.add(e);
             }
@@ -99,6 +101,7 @@ public final class Sounds {
             Mixer.Event e = new Mixer.Event();
             e.end = total;
             e.loop = true;
+            if (p.musicFade) e.fadeIn = e.fadeOut = Math.min(2, total / 3);
             e.left = e.right = p.musicVolume / 100f;
             e.sound = file(p.music);
             events.add(e);
