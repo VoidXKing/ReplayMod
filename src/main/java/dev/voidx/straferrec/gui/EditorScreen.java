@@ -256,7 +256,12 @@ final class EditorScreen extends BaseScreen {
                         () -> edit(() -> segment().effect = (segment().effect + 1) % Project.EFFECTS.length)));
                 l.add(stepper("Strength", () -> segment().strength, v -> segment().strength = v, 1, 1, 3, 2));
                 l.add(wide(() -> "Transition: " + Project.TRANSITIONS[segment().transition % Project.TRANSITIONS.length],
-                        () -> edit(() -> segment().transition = (segment().transition + 1) % Project.TRANSITIONS.length)));
+                        () -> edit(() -> {
+                            int i = project.indexAt(position);
+                            segment().transition = (segment().transition + 1) % Project.TRANSITIONS.length;
+                            // Show it half way: at its very start the picture may be all black.
+                            position = project.startOf(i) + Math.min(0.25, project.segments.get(i).length() / 2);
+                        })));
                 l.add(stepper("Motion blur", () -> segment().blur, v -> segment().blur = v, 1, 0, 3, 0));
                 l.add(wide(() -> "Effect off", () -> edit(() -> {
                     segment().effect = 0;

@@ -28,6 +28,7 @@ public final class ShaderScreen extends BaseScreen {
     private String message = "";
     private volatile boolean working;
     private int rows;
+    private List<String> packs = List.of();
 
     ShaderScreen(Screen parent) {
         super("Shader Packs", parent);
@@ -48,7 +49,7 @@ public final class ShaderScreen extends BaseScreen {
     }
 
     private void installed() {
-        List<String> packs = ShaderPacks.list();
+        packs = ShaderPacks.list();
         page = Math.max(0, Math.min(page, (packs.size() - 1) / rows));
         String active = ShaderPacks.active();
         for (int i = 0; i < rows && page * rows + i < packs.size(); i++) {
@@ -185,7 +186,6 @@ public final class ShaderScreen extends BaseScreen {
                 }
             }
         } else {
-            List<String> packs = ShaderPacks.list();
             for (int i = 0; i < rows && page * rows + i < packs.size(); i++) {
                 g.drawString(font, Ui.fit(font, packs.get(page * rows + i), width - 90), 12, 62 + i * 21, Ui.TEXT);
             }
