@@ -132,7 +132,7 @@ public class StraferGameTest implements FabricClientGameTest {
             context.takeScreenshot("06d-editor-fx");
             tool(context, "Text", "Subscribe");
             tool(context, "Text", "Anim");
-            tool(context, "Text", "White");
+            tool(context, "Text", "Red");
             context.waitTicks(30);
             context.takeScreenshot("07-editor-text");
             tool(context, "Text", "Save SRT");
