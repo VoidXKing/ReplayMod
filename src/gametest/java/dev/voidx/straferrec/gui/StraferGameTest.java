@@ -146,7 +146,6 @@ public class StraferGameTest implements FabricClientGameTest {
             click(context, "Play");
             context.waitTicks(60);
             context.takeScreenshot("07b-editor-sound");
-            click(context, "Pause");
             tool(context, "Clip", "Join video");
             context.waitTicks(5);
             context.takeScreenshot("08-picker");
