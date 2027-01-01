@@ -35,3 +35,12 @@ fabricApi {
         eula = true
     }
 }
+
+// The CI machine draws in software and can stall while the test world loads with lock step on.
+loom {
+    runs {
+        configureEach {
+            vmArg "-Dfabric.client.gametest.disableNetworkSynchronizer=true"
+        }
+    }
+}
