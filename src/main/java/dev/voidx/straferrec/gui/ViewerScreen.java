@@ -2,6 +2,7 @@ package dev.voidx.straferrec.gui;
 
 import com.mojang.blaze3d.platform.NativeImage;
 import dev.voidx.straferrec.Library;
+import dev.voidx.straferrec.Settings;
 import dev.voidx.straferrec.StraferRecClient;
 import dev.voidx.straferrec.engine.Jpeg;
 import dev.voidx.straferrec.media.Avi;
@@ -34,6 +35,7 @@ import java.util.concurrent.CompletableFuture;
 public final class ViewerScreen extends BaseScreen {
     private static final String[] TABS = {"All Videos", "Favorites", "Recent", "Trash"};
     private static final int ROW = 40;
+    private static final int BUTTONS = 202;   // width of the buttons of one video
 
     private List<Library.Clip> all = new ArrayList<>();
     private List<Library.Clip> shown = new ArrayList<>();
@@ -100,28 +102,29 @@ public final class ViewerScreen extends BaseScreen {
             // Narrow windows put the buttons under the name.
             boolean narrow = width < 560;
             int y = 36 + i * ROW + (narrow ? 22 : 10);
-            int x = narrow ? 174 : width - 182;
+            int x = narrow ? Math.min(174, width - BUTTONS - 12) : width - BUTTONS - 12;
             int h = narrow ? 13 : 18;
             if (c.trashed) {
-                button(x + 56, y, 54, h, "Restore", () -> {
+                button(x + 88, y, 54, h, "Restore", () -> {
                     c.trashed = false;
                     Library.save(c);
                     rebuildWidgets();
                 });
-                button(x + 113, y, 54, h, "Delete", () -> deleteForever(c));
+                button(x + 145, y, 54, h, "Delete", () -> deleteForever(c));
             } else {
                 button(x, y, 30, h, "Play", () -> withAvi(this, c, () -> minecraft.setScreen(new PlayerScreen(this, c))));
                 button(x + 32, y, 30, h, "Edit", () -> withAvi(this, c, () -> minecraft.setScreen(new EditorScreen(this, c))));
-                button(x + 64, y, 46, h, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
+                button(x + 64, y, 42, h, Settings.phone() ? "Gallery" : "MP4", () -> saveMp4(c));
+                button(x + 108, y, 40, h, "Rename", () -> minecraft.setScreen(new PromptScreen(this, "Rename video", name(c), v -> {
                     c.name = v;
                     Library.save(c);
                 })));
-                button(x + 112, y, 40, h, "Delete", () -> {
+                button(x + 150, y, 36, h, "Delete", () -> {
                     c.trashed = true;
                     Library.save(c);
                     rebuildWidgets();
                 });
-                button(x + 154, y, 16, h, c.favorite ? "\u2605" : "\u2606", () -> {
+                button(x + 188, y, 14, h, c.favorite ? "\u2605" : "\u2606", () -> {
                     c.favorite = !c.favorite;
                     Library.save(c);
                     rebuildWidgets();
@@ -139,6 +142,17 @@ public final class ViewerScreen extends BaseScreen {
         button(width - 100, height - 29, 88, 18, "Import video", this::importVideos);
         button(width - 138, height - 29, 36, 18, "About", () -> minecraft.setScreen(new AboutScreen(this)));
         button(width - 176, height - 29, 36, 18, "Guide", () -> minecraft.setScreen(new GuideScreen(this)));
+    }
+
+    /** Makes an MP4 of the video and puts it where other apps find it. */
+    private void saveMp4(Library.Clip c) {
+        ExportJob running = ExportJob.current;
+        if (running != null && running.running()) {
+            minecraft.setScreen(new ProgressScreen(this, running));
+            return;
+        }
+        withAvi(this, c, () -> minecraft.setScreen(
+                new ProgressScreen(this, ExportJob.start(c, job -> job.toGallery(0)))));
     }
 
     static String name(Library.Clip c) {
@@ -289,7 +303,7 @@ public final class ViewerScreen extends BaseScreen {
                 Ui.icon(g, 128, y + 4, 28);
             }
             boolean narrow = width < 560;
-            int room = narrow ? width - 188 : width - 182 - 178;
+            int room = narrow ? width - 188 : width - BUTTONS - 12 - 178;
             String date = new SimpleDateFormat("dd/MM/yy HH:mm").format(new Date(c.created));
             String size = String.format("%d:%02d  %.1f MB", (int) c.seconds / 60, (int) c.seconds % 60, c.bytes() / 1e6);
             g.drawString(font, Ui.fit(font, name(c), room), 174, y + 3, Ui.TEXT);

@@ -9,7 +9,6 @@ import dev.voidx.straferrec.engine.Composer;
 import dev.voidx.straferrec.engine.Export;
 import dev.voidx.straferrec.engine.Sounds;
 import dev.voidx.straferrec.media.Effects;
-import dev.voidx.straferrec.media.Ffmpeg;
 import dev.voidx.straferrec.media.Project;
 import dev.voidx.straferrec.media.Srt;
 import net.minecraft.client.gui.GuiGraphics;
@@ -750,35 +749,13 @@ final class EditorScreen extends BaseScreen {
         out.width = size[0];
         out.height = size[1];
         out.seconds = Math.max(1, Math.round(copy.duration() * copy.fps)) / (double) copy.fps;
-        String ffmpeg = StraferRecClient.settings.ffmpegPath;
-        ExportJob export = new ExportJob(out);
-        Thread thread = new Thread(() -> {
-            try {
-                Export.run(copy, out.width, out.height, letters, Library.WORK, out.video(),
-                        percent -> export.percent = percent);
-                thumbnail(copy, letters, out);
-                Library.save(out);
-                // A computer that already has FFmpeg also gets an MP4 to share.
-                String tool = Ffmpeg.locate(ffmpeg);
-                if (tool != null) {
-                    Path folder = Library.ROOT.resolve("exports");
-                    Files.createDirectories(folder);
-                    Ffmpeg.toMp4(tool, out.video(), folder.resolve(out.id + ".mp4"), Library.WORK.resolve("mp4.log"));
-                }
-                export.done = true;
-            } catch (IOException | RuntimeException ex) {
-                StraferRecClient.LOG.error("Export failed", ex);
-                export.error = ex.getMessage() == null ? "See latest.log" : ex.getMessage();
-            } catch (OutOfMemoryError ex) {
-                export.error = "Not enough memory: choose a smaller size";
-            } catch (InterruptedException ex) {
-                export.error = "Cancelled";
-            }
-        }, "strafer-rec-export");
-        thread.setPriority(Thread.NORM_PRIORITY - 2);
-        export.thread = thread;
-        ExportJob.current = export;
-        thread.start();
+        ExportJob export = ExportJob.start(out, job -> {
+            Export.run(copy, out.width, out.height, letters, Library.WORK, out.video(),
+                    percent -> job.percent = percent / 2);
+            thumbnail(copy, letters, out);
+            Library.save(out);
+            job.toGallery(50);
+        });
         minecraft.setScreen(new ProgressScreen(this, export));
     }
 

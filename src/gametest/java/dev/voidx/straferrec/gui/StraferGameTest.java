@@ -170,6 +170,8 @@ public class StraferGameTest implements FabricClientGameTest {
             checkSound(exported.video());
             // Only fades may be dark.
             checkPicture(exported.video(), 6);
+            checkMp4(ExportJob.current.mp4);
+            checkSound(ExportJob.current.mp4);
             click(context, "Back");
             context.runOnClient(mc -> System.out.println("SPEED capture "
                     + StraferRecClient.recorder.captureMillis() + " ms per picture on the game thread"));
@@ -236,6 +238,13 @@ public class StraferGameTest implements FabricClientGameTest {
             context.setScreen(() -> new ViewerScreen(null));
             context.waitTicks(10);
             context.takeScreenshot("12-viewer-two");
+            // The button next to a video makes an MP4 of it (here the 200 fps one).
+            click(context, "MP4");
+            context.waitFor(mc -> ExportJob.current != null && !ExportJob.current.running(), 12000);
+            context.runOnClient(mc -> check(ExportJob.current.done, "mp4: " + ExportJob.current.error));
+            context.waitTicks(5);
+            context.takeScreenshot("12b-mp4-saved");
+            checkMp4(ExportJob.current.mp4);
             context.setScreen(() -> null);
 
             // Devices where one way of reading gives black: the recorder must find another.
@@ -362,6 +371,19 @@ public class StraferGameTest implements FabricClientGameTest {
                     + reader.frames() + " at " + reader.fps);
         } catch (IOException e) {
             throw new AssertionError("cannot read " + video.getFileName(), e);
+        }
+    }
+
+    /** Another program must be able to play the MP4 from start to end without complaint. */
+    private static void checkMp4(Path video) {
+        try {
+            Path log = Library.WORK.resolve("mp4-check.log");
+            Ffmpeg.run(List.of("ffmpeg", "-nostdin", "-v", "error", "-i", video.toString(), "-f", "null", "-"), log);
+            String complaints = Files.readString(log).strip();
+            check(complaints.isEmpty(), "broken MP4: " + complaints);
+            System.out.println("MP4 " + video.getFileName() + " " + Files.size(video) + " bytes");
+        } catch (IOException | InterruptedException e) {
+            throw new AssertionError("MP4 cannot be played: " + video, e);
         }
     }
 

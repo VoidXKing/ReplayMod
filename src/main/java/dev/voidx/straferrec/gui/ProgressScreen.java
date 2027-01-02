@@ -57,12 +57,17 @@ final class ProgressScreen extends BaseScreen {
         if (job.error != null) {
             under = job.error;
         } else if (job.done) {
-            under = "It is in your video list.";
+            under = job.note;
         } else {
             long spent = now - job.started;
             under = job.percent + "%";
             if (job.percent >= 5) under += "   about " + (spent * (100 - job.percent) / job.percent / 1000 + 1) + " s left";
         }
-        g.drawCenteredString(font, Ui.fit(font, under, width - 16), middle, y + 80, Ui.MUTED);
+        int line = y + 80;
+        // The place of a saved video is longer than a narrow phone screen.
+        for (var part : font.split(net.minecraft.network.chat.Component.literal(under), width - 16)) {
+            g.drawCenteredString(font, part, middle, line, Ui.MUTED);
+            line += 11;
+        }
     }
 }

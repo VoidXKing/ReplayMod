@@ -37,6 +37,7 @@ final class SettingsScreen extends BaseScreen {
                 () -> s.height = step(Settings.HEIGHTS, s.height, 1)));
         rows.add(choice(() -> "Quality: " + new String[]{"Small file", "Good", "Best"}[s.quality],
                 () -> s.quality = (s.quality + 2) % 3, () -> s.quality = (s.quality + 1) % 3));
+        rows.add(onOff("MP4 at 60 fps max", () -> s.galleryLimit, () -> s.galleryLimit = !s.galleryLimit));
         rows.add(onOff("Mouse pointer", () -> s.pointer, () -> s.pointer = !s.pointer));
         rows.add(onOff("Game sound", () -> s.gameSound, () -> s.gameSound = !s.gameSound));
         rows.add(onOff("3s countdown", () -> s.countdown, () -> s.countdown = !s.countdown));

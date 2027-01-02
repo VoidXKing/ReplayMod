@@ -18,6 +18,7 @@ public final class Settings {
     public boolean autoRecord = false;
     public boolean pointer = true;
     public boolean gameSound = true;
+    public boolean galleryLimit = false;   // MP4 files get 60 fps at most
 
     /** 0 means automatic. */
     public static final int[] FPS = {0, 15, 20, 24, 30, 48, 60, 90, 120, 144, 165, 200};
@@ -45,11 +46,11 @@ public final class Settings {
     }
 
     public int fps() {
-        return fps != 0 ? fps : phone() ? 20 : 30;
+        return fps != 0 ? fps : phone() ? 30 : 60;
     }
 
     public int height() {
-        return height != 0 ? height : phone() ? 360 : 480;
+        return height != 0 ? height : phone() ? 480 : 720;
     }
 
     public void save() {

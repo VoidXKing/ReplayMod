@@ -68,7 +68,7 @@ public final class Jpeg implements AutoCloseable {
     }
 
     public static int quality(int level) {
-        return level == 0 ? 55 : level == 1 ? 72 : 86;
+        return level == 0 ? 62 : level == 1 ? 82 : 93;
     }
 
     @Override

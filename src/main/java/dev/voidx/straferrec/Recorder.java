@@ -18,10 +18,16 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -41,9 +47,12 @@ public final class Recorder {
 
     private static final class Take {
         final Library.Clip clip = new Library.Clip();
-        // Three small pictures are all the memory a recording needs.
-        final BlockingQueue<ByteBuffer> free = new ArrayBlockingQueue<>(3);
-        final BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(3);
+        // A few pictures are all the memory a recording needs: one per compressing thread and
+        // some on their way from the graphics card.
+        final int threads = encoderThreads();
+        final BlockingQueue<ByteBuffer> free = new ArrayBlockingQueue<>(threads + 3);
+        final BlockingQueue<Frame> queue = new ArrayBlockingQueue<>(threads + 3);
+        long pictures;
         final List<ByteBuffer> all = new ArrayList<>();
         Capture capture;
         Avi.Writer avi;
@@ -61,6 +70,15 @@ public final class Recorder {
         volatile int brightest;
         boolean full;
         String graphics;
+    }
+
+    /** A picture being compressed on another core. */
+    private record Pending(long index, Future<byte[]> jpeg) {}
+
+    private static int encoderThreads() {
+        int cores = Runtime.getRuntime().availableProcessors();
+        if (Settings.phone()) return cores >= 4 ? 2 : 1;
+        return Math.max(1, Math.min(4, cores - 2));
     }
 
     private long armedUntil;
@@ -128,7 +146,11 @@ public final class Recorder {
         Take t = take;
         if (t == null) return;
         t.capture.poll();
-        long index = (long) (seconds() * t.fps);
+        double now = seconds() * t.fps;
+        long index = (long) now;
+        // A game running about as fast as the video arrives a little early now and then. Such a
+        // picture counts for the next place, otherwise the video stutters.
+        if (index <= t.last && now > t.last + 0.75) index = t.last + 1;
         // Most game frames cost nothing: a picture is only taken at the video's frame rate.
         if (index <= t.last || t.free.isEmpty()) return;
         long before = System.nanoTime();
@@ -147,6 +169,7 @@ public final class Recorder {
         if (t.capture.take(screen, mc.getWindow().getWidth(), mc.getWindow().getHeight(), minimised,
                 t.free::poll, done)) {
             t.last = index;
+            t.pictures++;
         }
         captureNanos += System.nanoTime() - before;
         captures++;
@@ -178,7 +201,7 @@ public final class Recorder {
             say("Could not start recording");
             return;
         }
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < t.threads + 3; i++) {
             ByteBuffer b = MemoryUtil.memAlloc(t.width * t.height * 4);
             t.all.add(b);
             t.free.add(b);
@@ -194,46 +217,34 @@ public final class Recorder {
         StraferRecClient.audio.begin();
     }
 
+    /** Compresses pictures on several cores and writes them in the order they were taken. */
     private void write(Take t) {
-        try (Jpeg jpeg = new Jpeg()) {
-            boolean thumbnail = false;
-            while (!t.closing || !t.queue.isEmpty()) {
-                Frame frame = t.queue.poll(50, TimeUnit.MILLISECONDS);
-                if (frame == null) continue;
-                ByteBuffer pixels = frame.pixels;
-                t.brightest = Math.max(t.brightest, Capture.lit(pixels));
-                if (frame.cursor) {
-                    pointer(MemoryUtil.memAddress(pixels, 0), t.width, t.height,
-                            frame.cursorX * t.width, frame.cursorY * t.height);
+        ExecutorService pool = Executors.newFixedThreadPool(t.threads, task -> {
+            Thread thread = new Thread(task, "strafer-rec-jpeg");
+            thread.setPriority(Thread.NORM_PRIORITY - 2);
+            thread.setDaemon(true);
+            return thread;
+        });
+        List<Jpeg> encoders = Collections.synchronizedList(new ArrayList<>());
+        ThreadLocal<Jpeg> encoder = ThreadLocal.withInitial(() -> {
+            Jpeg jpeg = new Jpeg();
+            encoders.add(jpeg);
+            return jpeg;
+        });
+        ArrayDeque<Pending> pending = new ArrayDeque<>();
+        boolean thumbnail = false;
+        try {
+            while (!t.closing || !t.queue.isEmpty() || !pending.isEmpty()) {
+                Frame frame = t.queue.poll(pending.isEmpty() ? 50 : 2, TimeUnit.MILLISECONDS);
+                if (frame != null) {
+                    // The picture about one second in is the one shown in the list.
+                    boolean keep = !thumbnail && frame.index >= t.fps - 1;
+                    thumbnail |= keep;
+                    boolean cover = !thumbnail && pending.isEmpty() && t.written == 0;
+                    pending.add(new Pending(frame.index, pool.submit(() -> compress(t, frame, encoder.get(), keep || cover))));
                 }
-                // Repeat a picture for skipped moments, so the video keeps real speed. A video
-                // must not start with a repeat, so the first picture also covers what came before.
-                boolean first = t.written == 0;
-                while (!first && t.written < frame.index) {
-                    t.avi.repeat();
-                    t.written++;
-                }
-                t.avi.frame(jpeg.encode(pixels, t.width, t.height, t.quality));
-                t.written++;
-                while (first && t.written <= frame.index) {
-                    t.avi.repeat();
-                    t.written++;
-                }
-                if (!thumbnail && t.written >= t.fps) {
-                    thumbnail = true;
-                    thumbnail(pixels, t.width, t.height, t.clip.thumb());
-                }
-                if (!thumbnail && t.closing) thumbnail(pixels, t.width, t.height, t.clip.thumb());
-                t.free.offer(pixels);
-                // AVI files must stay below 2 GB.
-                if (t.avi.bytes() > 1_700_000_000L && !t.full) {
-                    // One file cannot grow further: carry on in a new one.
-                    t.full = true;
-                    Minecraft.getInstance().execute(() -> {
-                        if (take != t) return;
-                        stop();
-                        begin();
-                    });
+                while (!pending.isEmpty() && (pending.peek().jpeg().isDone() || t.closing && t.queue.isEmpty())) {
+                    append(t, pending.poll());
                 }
             }
             // The screen may have stood still at the end (minimised window).
@@ -241,10 +252,66 @@ public final class Recorder {
                 t.avi.repeat();
                 t.written++;
             }
-        } catch (IOException e) {
+        } catch (IOException | ExecutionException e) {
             StraferRecClient.LOG.error("Writing video failed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        } finally {
+            pool.shutdown();
+            try {
+                if (pool.awaitTermination(10, TimeUnit.SECONDS)) encoders.forEach(Jpeg::close);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static byte[] compress(Take t, Frame frame, Jpeg jpeg, boolean keepThumbnail) throws IOException {
+        ByteBuffer pixels = frame.pixels;
+        int lit = Capture.lit(pixels);
+        synchronized (t) {
+            t.brightest = Math.max(t.brightest, lit);
+        }
+        if (frame.cursor) {
+            pointer(MemoryUtil.memAddress(pixels, 0), t.width, t.height,
+                    frame.cursorX * t.width, frame.cursorY * t.height);
+        }
+        if (keepThumbnail) {
+            synchronized (t.clip) {
+                thumbnail(pixels, t.width, t.height, t.clip.thumb());
+            }
+        }
+        ByteBuffer out = jpeg.encode(pixels, t.width, t.height, t.quality);
+        byte[] bytes = new byte[out.remaining()];
+        out.get(bytes);
+        t.free.offer(pixels);
+        return bytes;
+    }
+
+    private void append(Take t, Pending next) throws IOException, InterruptedException, ExecutionException {
+        byte[] jpeg = next.jpeg().get();
+        // Repeat a picture for skipped moments, so the video keeps real speed. A video
+        // must not start with a repeat, so the first picture also covers what came before.
+        boolean first = t.written == 0;
+        while (!first && t.written < next.index()) {
+            t.avi.repeat();
+            t.written++;
+        }
+        t.avi.frame(ByteBuffer.wrap(jpeg));
+        t.written++;
+        while (first && t.written <= next.index()) {
+            t.avi.repeat();
+            t.written++;
+        }
+        // AVI files must stay below 2 GB.
+        if (t.avi.bytes() > 1_700_000_000L && !t.full) {
+            // One file cannot grow further: carry on in a new one.
+            t.full = true;
+            Minecraft.getInstance().execute(() -> {
+                if (take != t) return;
+                stop();
+                begin();
+            });
         }
     }
 
@@ -286,6 +353,7 @@ public final class Recorder {
         lines.add("Strafer REC " + version());
         lines.add("video " + t.width + "x" + t.height + " at " + t.fps + " fps, " + t.written + " pictures, brightest "
                 + t.brightest + "% lit");
+        lines.add(t.pictures + " different pictures on " + t.threads + " threads");
         lines.add(t.graphics);
         lines.addAll(t.capture.report());
         lines.add("mods: " + loader.getAllMods().stream().map(m -> m.getMetadata().getId())
@@ -351,7 +419,10 @@ public final class Recorder {
             Files.move(t.part, t.clip.video(), StandardCopyOption.REPLACE_EXISTING);
             Library.save(t.clip);
             report(t);
-            say(t.brightest == 0 ? "Video is black - send capture-report.txt" : "Video saved");
+            long real = Math.round(t.pictures / Math.max(0.001, t.clip.seconds));
+            say(t.brightest == 0 ? "Video is black - send capture-report.txt"
+                    : real < t.fps * 0.8 ? "Video saved, " + real + " of " + t.fps + " fps (the most your game gave)"
+                    : "Video saved");
         } catch (IOException e) {
             StraferRecClient.LOG.error("Saving failed", e);
             say("Video was not saved");

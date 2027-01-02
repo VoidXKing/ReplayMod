@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * or the game's own image) and whether the fast background read works. Render thread only.
  */
 public final class Capture {
-    private static final int SLOTS = 3;
+    private static final int SLOTS = 6;
     private static final int WINDOW = 0;
     private static final int GAME = 1;
     private static final String[] NAMES = {"window", "game image"};
@@ -33,6 +33,7 @@ public final class Capture {
     private static final class Slot {
         int buffer;
         long fence;
+        long order;
         Consumer<ByteBuffer> done;
         ByteBuffer target;
     }
@@ -45,6 +46,7 @@ public final class Capture {
     private int small; // our own picture, already shrunk to the video size
     private int smallColor;
     private int gameReader; // lets us read the game's image
+    private long started;
     private int source = -1;
     private boolean direct;
     private int verified;
@@ -80,16 +82,18 @@ public final class Capture {
     /** What was found out about this device, for the report file. */
     public List<String> report() { return report; }
 
-    /** Hands over pictures that have arrived since the last call. */
+    /** Hands over pictures that have arrived since the last call, oldest first. */
     public void poll() {
         if (closed) return;
-        for (Slot slot : slots) {
-            if (slot.fence == 0) continue;
-            int state = GL32.glClientWaitSync(slot.fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, 0);
-            if (state == GL32.GL_TIMEOUT_EXPIRED) continue;
-            GL32.glDeleteSync(slot.fence);
-            slot.fence = 0;
-            receive(slot);
+        while (true) {
+            Slot oldest = null;
+            for (Slot s : slots) if (s.fence != 0 && (oldest == null || s.order < oldest.order)) oldest = s;
+            if (oldest == null) return;
+            int state = GL32.glClientWaitSync(oldest.fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+            if (state == GL32.GL_TIMEOUT_EXPIRED) return;
+            GL32.glDeleteSync(oldest.fence);
+            oldest.fence = 0;
+            receive(oldest);
         }
     }
 
@@ -148,6 +152,7 @@ public final class Capture {
         if (out == null) return false;
         slot.done = done;
         slot.target = out;
+        slot.order = started++;
         grab(from, slot);
         return true;
     }

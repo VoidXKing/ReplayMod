@@ -29,6 +29,7 @@ final class GuideScreen extends BaseScreen {
                     "Start and stop: F8, or the Record button in the pause menu (phones).",
                     "R opens your videos.",
                     "The video is saved when you stop. Wait for \"Video saved\".",
+                    "Press Gallery (phone) or MP4 (computer) next to a video to get an MP4 file.",
                     "Settings: FPS up to 200 and size up to 1080p. Higher needs a stronger device.",
                     "A video can not be sharper than your game window, or smoother than your game's FPS.",
                     "Very long videos continue in a new file by themselves."};
@@ -44,7 +45,7 @@ final class GuideScreen extends BaseScreen {
                     "FX: effects and transitions for the part at the red line.",
                     "Text: titles with animation, subtitles (.srt), stickers.",
                     "Audio: music, sound effects, fade.",
-                    "Export makes a new video. Your recording stays as it is.",
+                    "Export makes a new video and saves it as MP4 too (phone: in your gallery).",
                     "Titles can use English letters and numbers only."};
             case 3 -> new String[]{
                     "Shader packs need the Iris and Sodium mods.",
@@ -57,8 +58,11 @@ final class GuideScreen extends BaseScreen {
                     "Your music, sounds, pictures and .srt files go in: " + Library.MEDIA.toAbsolutePath(),
                     "Screenshots and thumbnails: " + Library.SHOTS.toAbsolutePath(),
                     "Shader packs: " + ShaderPacks.FOLDER.toAbsolutePath(),
-                    "Videos are .avi files. VLC plays them; some phone gallery apps do not.",
-                    "On a phone, open these folders with your launcher's file manager."};
+                    "The mod keeps videos as .avi. The MP4 copies are for the gallery and for sharing:",
+                    "on phones in DCIM/StraferREC, on computers in strafer_rec/exports.",
+                    "If a phone says no gallery access, allow Storage for your launcher in Android settings.",
+                    "Some galleries can not play more than 60 fps: turn on MP4 at 60 fps max in Settings.",
+                    "On a phone, open the mod folders with your launcher's file manager."};
         };
     }
 
